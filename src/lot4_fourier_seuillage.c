@@ -49,7 +49,7 @@
  *  [x]  9. multi_seuils           Seuillage multiple (chap. 6)
  *          n seuils -> n+1 classes.
  *          paramètres : seuils:texte:85,170:Seuils croissants séparés par des virgules
- *  [ ] 10. otsu                   Seuillage automatique d'Otsu (chap. 6)
+ *  [x] 10. otsu                   Seuillage automatique d'Otsu (chap. 6)
  *          Minimise la variance intra-classes.
  *          paramètres : aucun
  *  [ ] 11. isodata                Seuillage itératif (isodata) (chap. 6)
@@ -371,6 +371,36 @@ static int a_multi_seuils(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+int seuil_otsu(const long h[256]);   /* aussi utilisé par d'autres lots */
+int seuil_otsu(const long h[256]) {
+    double N = 0, total = 0;
+    for (int k = 0; k < 256; k++) { N += h[k]; total += (double)k * h[k]; }
+    double w1 = 0, s1 = 0, meilleur = -1;
+    int T = 0;
+    /* minimiser la variance intra-classes = maximiser la variance inter-classes */
+    for (int t = 0; t < 256; t++) {
+        w1 += h[t]; s1 += (double)t * h[t];
+        double w2 = N - w1;
+        if (w1 == 0 || w2 == 0) continue;
+        double m1 = s1 / w1, m2 = (total - s1) / w2;
+        double inter = w1 * w2 * (m1 - m2) * (m1 - m2);
+        if (inter > meilleur + 1e-9) { meilleur = inter; T = t + 1; }
+    }
+    return T;   /* pixels >= T -> objet */
+}
+
+static int a_otsu(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    Image *g = img_gris(in);
+    long h[256];
+    histogramme(g, 0, h);
+    int T = seuil_otsu(h);
+    printf("  Seuil d'Otsu trouvé : T = %d\n", T);
+    sortie_ajouter(s, "resultat", seuiller(g, T));
+    img_free(g);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -403,9 +433,9 @@ static const Algo ALGOS[] = {
     {"multi_seuils", "Seuillage multiple", 6,
      "seuils:texte:85,170:Seuils croissants séparés par des virgules",
      "n seuils -> n+1 classes.", a_multi_seuils},
-//  {"otsu", "Seuillage automatique d'Otsu", 6,
-//   "",
-//   "Minimise la variance intra-classes.", a_otsu},
+    {"otsu", "Seuillage automatique d'Otsu", 6,
+     "",
+     "Minimise la variance intra-classes.", a_otsu},
 //  {"isodata", "Seuillage itératif (isodata)", 6,
 //   "max_iter:int:100:Itérations maximum",
 //   "T = (moyenne1 + moyenne2) / 2 jusqu'à convergence.", a_isodata},
