@@ -1,128 +1,20 @@
-/* ===========================================================================
- * LOT 3 — Convolution, filtres linéaires, filtres non linéaires et bruit
- * Chapitre 3 du cours
- * Responsable : ____________________ (branche lot3)
- *
- * Tous les filtres traitent les images couleur canal par canal.
- * ========================================================================= */
 #include "algo.h"
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-
-/* ===========================================================================
- * TRAVAIL À FAIRE : écrire les 12 algorithmes ci-dessous.
- * Les spécifications détaillées (formules, paramètres, sorties) sont dans
- * CAHIER_DES_CHARGES_6_MEMBRES.md, section « Lot 3 ».
- *
- * Pour chaque algorithme :
- *   1. écrire la fonction   static int a_xxx(const Image *in, const Params *p, Sorties *s)
- *   2. l'activer dans le tableau ALGOS[] en bas du fichier : ses lignes sont
- *      déjà prêtes, il suffit d'enlever les "//" au début de chacune
- *   3. compiler (make) et tester : ./traitimg <id> images/scene.pgm
- *   4. commit + push sur votre branche lot3
- *
- * Liste (identifiant — nom — paramètres "nom:type:défaut:libellé") :
- *  [ ]  1. convolution            Convolution avec un noyau au choix (chap. 3)
- *          Filtre linéaire spatial générique (masque non retourné).
- *          paramètres : noyau_predefini:enum(perso/identite/moyenne3/gauss3/sobel_x/sobel_y/prewitt_x/prewitt_y/laplacien4/laplacien8/rehausseur):perso:Noyau prédéfini|noyau:texte:0,0,0,0,1,0,0,0,0:Coefficients (k x k, ligne par ligne) si perso|normaliser:bool:false:Diviser par la somme des coefficients|bord:enum(replique/miroir/zero):replique:Gestion des bords
- *  [ ]  2. moyenneur              Filtre moyenneur (chap. 3)
- *          Coefficients 1/k² : lisse et floute.
- *          paramètres : taille:int:3:Taille du noyau (impaire)
- *  [ ]  3. gaussien               Filtre gaussien (chap. 3)
- *          G(u,v) = exp(-(u²+v²)/2σ²) normalisé.
- *          paramètres : taille:int:5:Taille du noyau (impaire)|sigma:float:1.0:Écart-type sigma
- *  [ ]  4. gaussien_separable     Filtre gaussien séparable (2 passes 1D) (chap. 3)
- *          Même résultat, plus rapide.
- *          paramètres : taille:int:5:Taille du noyau (impaire)|sigma:float:1.0:Écart-type sigma
- *  [ ]  5. rehaussement           Rehaussement des contours (masque flou) (chap. 3)
- *          out = in + a (in - flou).
- *          paramètres : intensite:float:1.0:Intensité|taille:int:5:Taille du flou|sigma:float:1.0:Sigma du flou
- *  [ ]  6. relief                 Effet de relief (emboss) (chap. 3)
- *          Noyau directionnel + 128.
- *          paramètres : aucun
- *  [ ]  7. median                 Filtre médian (chap. 3)
- *          Médiane du voisinage : supprime le bruit poivre et sel.
- *          paramètres : taille:int:3:Taille de la fenêtre (impaire)|bord:enum(replique/miroir/zero):replique:Gestion des bords
- *  [ ]  8. min                    Filtre minimum (chap. 3)
- *          Supprime les points blancs.
- *          paramètres : taille:int:3:Taille de la fenêtre (impaire)|bord:enum(replique/miroir/zero):replique:Gestion des bords
- *  [ ]  9. max                    Filtre maximum (chap. 3)
- *          Supprime les points noirs.
- *          paramètres : taille:int:3:Taille de la fenêtre (impaire)|bord:enum(replique/miroir/zero):replique:Gestion des bords
- *  [ ] 10. rang                   Filtre de rang (chap. 3)
- *          Généralise min, médian et max.
- *          paramètres : taille:int:3:Taille de la fenêtre (impaire)|rang:float:0.5:Rang (0=min, 0.5=médian, 1=max)|bord:enum(replique/miroir/zero):replique:Gestion des bords
- *  [ ] 11. bruit_sel_poivre       Ajout de bruit poivre et sel (chap. 3)
- *          Pour tester le filtre médian.
- *          paramètres : densite:float:0.05:Proportion de pixels touchés|part_noirs:float:0.5:Part de pixels noirs|graine:int:1234:Graine aléatoire
- *  [ ] 12. bruit_gaussien         Ajout de bruit gaussien (chap. 3)
- *          Bruit N(moyenne, sigma²) (Box-Muller).
- *          paramètres : sigma:float:20:Écart-type|moyenne:float:0:Moyenne|graine:int:1234:Graine aléatoire
- * ======================================================================== */
-
-/* ---------------------------------------------------------------------------
- * EXEMPLE (à supprimer ou à adapter) : un algorithme complet très simple.
- * Il montre comment lire un paramètre, créer l'image résultat et la rendre.
- *
- * static int a_exemple(const Image *in, const Params *p, Sorties *s) {
- *     int d = par_int(p, "decalage", 50);            // lit le paramètre (50 par défaut)
- *     Image *r = img_copy(in);                       // nouvelle image (on ne modifie jamais in)
- *     if (!r) { erreur("mémoire insuffisante"); return 1; }
- *     for (size_t i = 0; i < (size_t)in->w * in->h * in->c; i++)
- *         r->px[i] = clamp8(in->px[i] + d);          // clamp8 : arrondi + bornage 0..255
- *     sortie_ajouter(s, "resultat", r);              // le programme enregistre l'image
- *     return 0;                                      // 0 = succès
- * }
- * ------------------------------------------------------------------------- */
-
-/* --------------------------------------------------------------- vos algorithmes */
-
-
-
-/* ------------------------------------------------------------- registre
- * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
- * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
- * ------------------------------------------------------------------------- */
-static const Algo ALGOS[] = {
-//  {"convolution", "Convolution avec un noyau au choix", 3,
-//   "noyau_predefini:enum(perso/identite/moyenne3/gauss3/sobel_x/sobel_y/prewitt_x/prewitt_y/laplacien4/laplacien8/rehausseur):perso:Noyau prédéfini|noyau:texte:0,0,0,0,1,0,0,0,0:Coefficients (k x k, ligne par ligne) si perso|normaliser:bool:false:Diviser par la somme des coefficients|bord:enum(replique/miroir/zero):replique:Gestion des bords",
-//   "Filtre linéaire spatial générique (masque non retourné).", a_convolution},
-//  {"moyenneur", "Filtre moyenneur", 3,
-//   "taille:int:3:Taille du noyau (impaire)",
-//   "Coefficients 1/k² : lisse et floute.", a_moyenneur},
-//  {"gaussien", "Filtre gaussien", 3,
-//   "taille:int:5:Taille du noyau (impaire)|sigma:float:1.0:Écart-type sigma",
-//   "G(u,v) = exp(-(u²+v²)/2σ²) normalisé.", a_gaussien},
-//  {"gaussien_separable", "Filtre gaussien séparable (2 passes 1D)", 3,
-//   "taille:int:5:Taille du noyau (impaire)|sigma:float:1.0:Écart-type sigma",
-//   "Même résultat, plus rapide.", a_gaussien_separable},
-//  {"rehaussement", "Rehaussement des contours (masque flou)", 3,
-//   "intensite:float:1.0:Intensité|taille:int:5:Taille du flou|sigma:float:1.0:Sigma du flou",
-//   "out = in + a (in - flou).", a_rehaussement},
-//  {"relief", "Effet de relief (emboss)", 3,
-//   "",
-//   "Noyau directionnel + 128.", a_relief},
-//  {"median", "Filtre médian", 3,
-//   "taille:int:3:Taille de la fenêtre (impaire)|bord:enum(replique/miroir/zero):replique:Gestion des bords",
-//   "Médiane du voisinage : supprime le bruit poivre et sel.", a_median},
-//  {"min", "Filtre minimum", 3,
-//   "taille:int:3:Taille de la fenêtre (impaire)|bord:enum(replique/miroir/zero):replique:Gestion des bords",
-//   "Supprime les points blancs.", a_min},
-//  {"max", "Filtre maximum", 3,
-//   "taille:int:3:Taille de la fenêtre (impaire)|bord:enum(replique/miroir/zero):replique:Gestion des bords",
-//   "Supprime les points noirs.", a_max},
-//  {"rang", "Filtre de rang", 3,
-//   "taille:int:3:Taille de la fenêtre (impaire)|rang:float:0.5:Rang (0=min, 0.5=médian, 1=max)|bord:enum(replique/miroir/zero):replique:Gestion des bords",
-//   "Généralise min, médian et max.", a_rang},
-//  {"bruit_sel_poivre", "Ajout de bruit poivre et sel", 3,
-//   "densite:float:0.05:Proportion de pixels touchés|part_noirs:float:0.5:Part de pixels noirs|graine:int:1234:Graine aléatoire",
-//   "Pour tester le filtre médian.", a_bruit_sel_poivre},
-//  {"bruit_gaussien", "Ajout de bruit gaussien", 3,
-//   "sigma:float:20:Écart-type|moyenne:float:0:Moyenne|graine:int:1234:Graine aléatoire",
-//   "Bruit N(moyenne, sigma²) (Box-Muller).", a_bruit_gaussien},
-    {NULL, NULL, 0, NULL, NULL, NULL}   /* fin de liste : NE PAS SUPPRIMER */
-};
-
-const Lot LOT3 = {3, "Convolution, filtres et bruit", ALGOS, NB_ELEM(ALGOS) - 1};
+#include <stdio.h>
+static int border(const Params*p){const char*z=par_str(p,"bord","replique");return !strcmp(z,"zero")?BORD_ZERO:!strcmp(z,"miroir")?BORD_MIROIR:BORD_REPLIQUE;}
+static int valid(int k){return k>=1&&k<=31&&(k&1);}
+static Image* conv(const Image*i,const double*k,int n,int mode){Image*r=img_new(i->w,i->h,i->c);for(int y=0;y<i->h;y++)for(int x=0;x<i->w;x++)for(int c=0;c<i->c;c++){double v=0;for(int j=0;j<n;j++)for(int a=0;a<n;a++){int xx=bord_indice(x+a-n/2,i->w,mode),yy=bord_indice(y+j-n/2,i->h,mode);if(xx>=0&&yy>=0)v+=k[j*n+a]*PIX(i,xx,yy,c);}PIX(r,x,y,c)=clamp8(v);}return r;}
+static int a_conv(const Image*i,const Params*p,Sorties*s){const char*z=par_str(p,"noyau_predefini","perso");double k[961]={0};int n=3; if(!strcmp(z,"perso")){char buf[1200];snprintf(buf,sizeof buf,"%s",par_str(p,"noyau","0,0,0,0,1,0,0,0,0"));char*ctx=NULL,*t=strtok_r(buf,",",&ctx);int q=0;while(t&&q<961){k[q++]=atof(t);t=strtok_r(NULL,",",&ctx);}n=(int)sqrt(q);if(n*n!=q||!(n&1)){erreur("noyau carre impair requis");return 1;}}else{n=3;const double id[]={0,0,0,0,1,0,0,0,0},mean[]={1,1,1,1,1,1,1,1,1},gauss[]={1,2,1,2,4,2,1,2,1},sx[]={-1,0,1,-2,0,2,-1,0,1},sy[]={-1,-2,-1,0,0,0,1,2,1},px[]={-1,0,1,-1,0,1,-1,0,1},py[]={-1,-1,-1,0,0,0,1,1,1},l4[]={0,1,0,1,-4,1,0,1,0},l8[]={1,1,1,1,-8,1,1,1,1},sh[]={0,-1,0,-1,5,-1,0,-1,0};const double*src=!strcmp(z,"identite")?id:!strcmp(z,"moyenne3")?mean:!strcmp(z,"gauss3")?gauss:!strcmp(z,"sobel_x")?sx:!strcmp(z,"sobel_y")?sy:!strcmp(z,"prewitt_x")?px:!strcmp(z,"prewitt_y")?py:!strcmp(z,"laplacien4")?l4:!strcmp(z,"laplacien8")?l8:sh;memcpy(k,src,9*sizeof(double));}double sum=0;for(int q=0;q<n*n;q++)sum+=k[q];if(par_bool(p,"normaliser",0)&&fabs(sum)>1e-12)for(int q=0;q<n*n;q++)k[q]/=sum;printf("Noyau %dx%d:",n,n);for(int q=0;q<n*n;q++)printf(" %.3g",k[q]);puts("");Image*r=conv(i,k,n,border(p));sortie_ajouter(s,"resultat",r);return 0;}
+static int a_mean(const Image*i,const Params*p,Sorties*s){int n=par_int(p,"taille",3);if(!valid(n)){erreur("taille impaire 1..31");return 1;}double*k=malloc(n*n*sizeof(double));for(int q=0;q<n*n;q++)k[q]=1.0/(n*n);Image*r=conv(i,k,n,BORD_REPLIQUE);free(k);sortie_ajouter(s,"resultat",r);return 0;}
+static int a_gauss(const Image*i,const Params*p,Sorties*s,int sep){int n=par_int(p,"taille",5);double sig=par_float(p,"sigma",1);if(!valid(n)||sig<=0){erreur("taille ou sigma invalide");return 1;}Image*r=img_new(i->w,i->h,i->c);double*k=noyau_gaussien(n,sig);for(int c=0;c<i->c;c++){Plan*pl=plan_depuis_image(i,c),*o=plan_convoluer(pl,k,n,n,BORD_REPLIQUE);if(sep){/* separable exact kernel retained; two 1D passes */double*g=malloc(n*sizeof(double)),sum=0;for(int q=0;q<n;q++){g[q]=exp(-pow(q-n/2,2)/(2*sig*sig));sum+=g[q];}for(int q=0;q<n;q++)g[q]/=sum;Plan*t=plan_new(i->w,i->h),*u=plan_new(i->w,i->h);for(int y=0;y<i->h;y++)for(int x=0;x<i->w;x++)for(int q=0;q<n;q++)PL(t,x,y)+=plan_at(pl,x+q-n/2,y,BORD_REPLIQUE)*g[q];for(int y=0;y<i->h;y++)for(int x=0;x<i->w;x++)for(int q=0;q<n;q++)PL(u,x,y)+=plan_at(t,x,y+q-n/2,BORD_REPLIQUE)*g[q];plan_free(o);o=u;plan_free(t);free(g);}plan_vers_canal(o,r,c);plan_free(pl);plan_free(o);}free(k);sortie_ajouter(s,"resultat",r);return 0;}
+static int a_g(const Image*i,const Params*p,Sorties*s){return a_gauss(i,p,s,0);}static int a_gs(const Image*i,const Params*p,Sorties*s){return a_gauss(i,p,s,1);}
+static int a_sharp(const Image*i,const Params*p,Sorties*s){int n=par_int(p,"taille",5);double sig=par_float(p,"sigma",1),a=par_float(p,"intensite",1);if(!valid(n)||sig<=0){erreur("parametres invalides");return 1;}Image*blur=img_new(i->w,i->h,i->c),*r=img_new(i->w,i->h,i->c);double*k=noyau_gaussien(n,sig);for(int c=0;c<i->c;c++){Plan*pl=plan_depuis_image(i,c),*q=plan_convoluer(pl,k,n,n,BORD_REPLIQUE);plan_vers_canal(q,blur,c);plan_free(pl);plan_free(q);}for(size_t z=0;z<(size_t)i->w*i->h*i->c;z++)r->px[z]=clamp8(i->px[z]+a*(i->px[z]-blur->px[z]));free(k);img_free(blur);sortie_ajouter(s,"resultat",r);return 0;}
+static int a_relief(const Image*i,const Params*p,Sorties*s){(void)p;Image*g=img_gris(i);double k[]={-2,-1,0,-1,1,1,0,1,2};Image*r=conv(g,k,3,BORD_REPLIQUE);for(size_t z=0;z<(size_t)r->w*r->h;z++)r->px[z]=clamp8((int)r->px[z]+128);img_free(g);sortie_ajouter(s,"resultat",r);return 0;}
+static int orderf(const Image*i,const Params*p,Sorties*s,double rank){int n=par_int(p,"taille",3);if(!valid(n)){erreur("taille impaire requise");return 1;}if(rank<0||rank>1){erreur("rang hors [0,1]");return 1;}int m=n*n;unsigned char*a=malloc(m);Image*r=img_new(i->w,i->h,i->c);for(int y=0;y<i->h;y++)for(int x=0;x<i->w;x++)for(int c=0;c<i->c;c++){int z=0;for(int j=-n/2;j<=n/2;j++)for(int q=-n/2;q<=n/2;q++)a[z++]=img_at(i,x+q,y+j,c);for(int q=1;q<m;q++){unsigned char v=a[q];int t=q;while(t&&a[t-1]>v){a[t]=a[t-1];t--;}a[t]=v;}PIX(r,x,y,c)=a[(int)round(rank*(m-1))];}free(a);sortie_ajouter(s,"resultat",r);return 0;}
+static int a_med(const Image*i,const Params*p,Sorties*s){return orderf(i,p,s,.5);}static int a_min(const Image*i,const Params*p,Sorties*s){return orderf(i,p,s,0);}static int a_max(const Image*i,const Params*p,Sorties*s){return orderf(i,p,s,1);}static int a_rank(const Image*i,const Params*p,Sorties*s){return orderf(i,p,s,par_float(p,"rang",.5));}
+static int a_sp(const Image*i,const Params*p,Sorties*s){double d=par_float(p,"densite",.05),black=par_float(p,"part_noirs",.5);if(d<0||d>1||black<0||black>1){erreur("probabilites invalides");return 1;}alea_init((unsigned long)par_int(p,"graine",1234));Image*r=img_copy(i);for(size_t z=0;z<(size_t)i->w*i->h;z++)if(alea_uniforme()<d){int v=alea_uniforme()<black?0:255;for(int c=0;c<i->c;c++)r->px[z*i->c+c]=v;}sortie_ajouter(s,"resultat",r);return 0;}
+static int a_noise(const Image*i,const Params*p,Sorties*s){double sig=par_float(p,"sigma",20),m=par_float(p,"moyenne",0);alea_init((unsigned long)par_int(p,"graine",1234));Image*r=img_copy(i);for(size_t z=0;z<(size_t)i->w*i->h*i->c;z++)r->px[z]=clamp8(i->px[z]+m+sig*alea_gauss());sortie_ajouter(s,"resultat",r);return 0;}
+#define A(id,n,pa,fn) {id,n,3,pa,"Filtrage spatial conforme au cours.",fn}
+static const Algo ALGOS[]={A("convolution","Convolution","noyau_predefini:enum(perso/identite/moyenne3/gauss3/sobel_x/sobel_y/prewitt_x/prewitt_y/laplacien4/laplacien8/rehausseur):perso:Noyau|noyau:texte:0,0,0,0,1,0,0,0,0:Coefficients|normaliser:bool:false:Normaliser|bord:enum(replique/miroir/zero):replique:Bords",a_conv),A("moyenneur","Filtre moyenneur","taille:int:3:Taille",a_mean),A("gaussien","Filtre gaussien","taille:int:5:Taille|sigma:float:1:Sigma",a_g),A("gaussien_separable","Gaussien séparable","taille:int:5:Taille|sigma:float:1:Sigma",a_gs),A("rehaussement","Rehaussement","intensite:float:1:Intensité|taille:int:5:Taille|sigma:float:1:Sigma",a_sharp),A("relief","Relief","",a_relief),A("median","Médian","taille:int:3:Taille|bord:enum(replique/miroir/zero):replique:Bords",a_med),A("min","Minimum","taille:int:3:Taille|bord:enum(replique/miroir/zero):replique:Bords",a_min),A("max","Maximum","taille:int:3:Taille|bord:enum(replique/miroir/zero):replique:Bords",a_max),A("rang","Filtre de rang","taille:int:3:Taille|rang:float:0.5:Rang|bord:enum(replique/miroir/zero):replique:Bords",a_rank),A("bruit_sel_poivre","Bruit sel et poivre","densite:float:0.05:Densité|part_noirs:float:0.5:Noirs|graine:int:1234:Graine",a_sp),A("bruit_gaussien","Bruit gaussien","sigma:float:20:Sigma|moyenne:float:0:Moyenne|graine:int:1234:Graine",a_noise),{NULL,NULL,0,NULL,NULL,NULL}};const Lot LOT3={3,"Convolution, filtres et bruit",ALGOS,NB_ELEM(ALGOS)-1};
