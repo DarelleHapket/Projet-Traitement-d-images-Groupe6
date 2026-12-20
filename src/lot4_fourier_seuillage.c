@@ -25,7 +25,7 @@
  *  [x]  1. spectre                Transformée de Fourier : module et phase (chap. 4)
  *          FFT 2D, module log(1+|F|) centré et phase.
  *          paramètres : aucun
- *  [ ]  2. fft_aller_retour       FFT puis FFT inverse (vérification) (chap. 4)
+ *  [x]  2. fft_aller_retour       FFT puis FFT inverse (vérification) (chap. 4)
  *          Reconstruit l'image et mesure l'erreur.
  *          paramètres : aucun
  *  [ ]  3. passe_bas              Filtre passe-bas fréquentiel (chap. 4)
@@ -143,6 +143,15 @@ static Spectre *spectre_de(const Plan *p) {
 
 static void spectre_free(Spectre *S) { if (S) { free(S->re); free(S->im); free(S); } }
 
+/* Spectre -> plan (IFFT puis recadrage à la taille d'origine) */
+static Plan *plan_de(Spectre *S, int w, int h) {
+    fft2d(S, 1);
+    Plan *p = plan_new(w, h);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) PL(p, x, y) = S->re[(size_t)y * S->w + x];
+    return p;
+}
+
 /* Image du module log(1+|F|), centrée (fréquence nulle au milieu) */
 static Image *image_module(const Spectre *S) {
     Plan *p = plan_new(S->w, S->h);
@@ -180,6 +189,24 @@ static int a_spectre(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+static int a_aller_retour(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    Plan *pl = plan_depuis_gris(in);
+    Spectre *S = spectre_de(pl);
+    Plan *o = plan_de(S, in->w, in->h);
+    double emax = 0, emoy = 0;
+    for (int i = 0; i < in->w * in->h; i++) {
+        double e = fabs(o->d[i] - pl->d[i]);
+        if (e > emax) emax = e;
+        emoy += e;
+    }
+    printf("  FFT puis FFT inverse : erreur max = %.2e, erreur moyenne = %.2e\n",
+           emax, emoy / (in->w * in->h));
+    sortie_ajouter(s, "reconstruction", plan_vers_image(o));
+    plan_free(pl); plan_free(o); spectre_free(S);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -188,9 +215,9 @@ static const Algo ALGOS[] = {
     {"spectre", "Transformée de Fourier : module et phase", 4,
      "",
      "FFT 2D, module log(1+|F|) centré et phase.", a_spectre},
-//  {"fft_aller_retour", "FFT puis FFT inverse (vérification)", 4,
-//   "",
-//   "Reconstruit l'image et mesure l'erreur.", a_aller_retour},
+    {"fft_aller_retour", "FFT puis FFT inverse (vérification)", 4,
+     "",
+     "Reconstruit l'image et mesure l'erreur.", a_aller_retour},
 //  {"passe_bas", "Filtre passe-bas fréquentiel", 4,
 //   "coupure:float:0.2:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
 //   "Supprime les hautes fréquences (lissage).", a_passe_bas},
