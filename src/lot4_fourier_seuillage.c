@@ -61,7 +61,7 @@
  *  [x] 13. seuil_adaptatif        Seuillage local adaptatif (chap. 6)
  *          Seuil calculé autour de chaque pixel (éclairage non uniforme).
  *          paramètres : fenetre:int:15:Taille de la fenêtre (impaire)|methode:enum(moyenne/bradley/niblack):moyenne:Méthode|k:float:10:Constante (moyenne : T = m + k ; bradley : T = m(1 + k/100) ; niblack : T = m + (k/10) sigma)
- *  [ ] 14. kmeans                 Segmentation par k-moyennes (chap. 6)
+ *  [x] 14. kmeans                 Segmentation par k-moyennes (chap. 6)
  *          Regroupe les pixels en k classes (k-means++).
  *          paramètres : k:int:3:Nombre de classes|espace:enum(intensite/couleur):intensite:Espace|max_iter:int:50:Itérations max|graine:int:1234:Graine
  * ======================================================================== */
@@ -499,6 +499,70 @@ static int a_seuil_adaptatif(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+static double dist2(const unsigned char *px, const double *c, int D) {
+    double s = 0;
+    for (int d = 0; d < D; d++) { double e = px[d] - c[d]; s += e * e; }
+    return s;
+}
+
+/* k-moyennes sur l'intensité ou la couleur, initialisation k-means++ */
+static int a_kmeans(const Image *in, const Params *p, Sorties *s) {
+    int K = par_int(p, "k", 3), maxit = par_int(p, "max_iter", 50);
+    int couleur = !strcmp(par_str(p, "espace", "intensite"), "couleur") && in->c == 3;
+    if (K < 2 || K > 16) { erreur("k entre 2 et 16"); return 1; }
+    alea_init((unsigned long)par_int(p, "graine", 1234));
+    Image *src = couleur ? img_copy(in) : img_gris(in);
+    int D = src->c, N = src->w * src->h;
+    double ctr[16][3];
+    int *lab = malloc(sizeof(int) * N);
+    double *dist = malloc(sizeof(double) * N);
+#define DIST2(i, k) dist2(src->px + (size_t)(i) * D, ctr[k], D)
+    /* k-means++ : 1er centre au hasard, puis proportionnel à la distance² */
+    int i0 = (int)(alea_uniforme() * N);
+    for (int d = 0; d < D; d++) ctr[0][d] = src->px[(size_t)i0 * D + d];
+    for (int k = 1; k < K; k++) {
+        double tot = 0;
+        for (int i = 0; i < N; i++) {
+            double m = 1e300;
+            for (int j = 0; j < k; j++) { double e = DIST2(i, j); if (e < m) m = e; }
+            dist[i] = m; tot += m;
+        }
+        double r = alea_uniforme() * tot;
+        int ch = N - 1;
+        for (int i = 0; i < N; i++) { r -= dist[i]; if (r <= 0) { ch = i; break; } }
+        for (int d = 0; d < D; d++) ctr[k][d] = src->px[(size_t)ch * D + d];
+    }
+    for (int i = 0; i < N; i++) lab[i] = -1;
+    int it;
+    for (it = 0; it < maxit; it++) {
+        int change = 0;
+        for (int i = 0; i < N; i++) {           /* affectation */
+            int b = 0; double m = 1e300;
+            for (int k = 0; k < K; k++) { double e = DIST2(i, k); if (e < m) { m = e; b = k; } }
+            if (lab[i] != b) { lab[i] = b; change++; }
+        }
+        if (!change) break;
+        double sm[16][3] = {{0}}; int cnt[16] = {0};
+        for (int i = 0; i < N; i++) {           /* mise à jour des centres */
+            cnt[lab[i]]++;
+            for (int d = 0; d < D; d++) sm[lab[i]][d] += src->px[(size_t)i * D + d];
+        }
+        for (int k = 0; k < K; k++) if (cnt[k]) for (int d = 0; d < D; d++) ctr[k][d] = sm[k][d] / cnt[k];
+    }
+    printf("  Convergence en %d itérations. Centres :\n", it + 1);
+    for (int k = 0; k < K; k++) {
+        printf("   classe %d :", k);
+        for (int d = 0; d < D; d++) printf(" %.1f", ctr[k][d]);
+        printf("\n");
+    }
+    /* image résultat : chaque pixel prend la couleur de son centre */
+    Image *r = img_new(src->w, src->h, D);
+    for (int i = 0; i < N; i++) for (int d = 0; d < D; d++) r->px[(size_t)i * D + d] = clamp8(ctr[lab[i]][d]);
+    sortie_ajouter(s, "resultat", r);
+    free(lab); free(dist); img_free(src);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -543,9 +607,9 @@ static const Algo ALGOS[] = {
     {"seuil_adaptatif", "Seuillage local adaptatif", 6,
      "fenetre:int:15:Taille de la fenêtre (impaire)|methode:enum(moyenne/bradley/niblack):moyenne:Méthode|k:float:10:Constante (moyenne : T = m + k ; bradley : T = m(1 + k/100) ; niblack : T = m + (k/10) sigma)",
      "Seuil calculé autour de chaque pixel (éclairage non uniforme).", a_seuil_adaptatif},
-//  {"kmeans", "Segmentation par k-moyennes", 6,
-//   "k:int:3:Nombre de classes|espace:enum(intensite/couleur):intensite:Espace|max_iter:int:50:Itérations max|graine:int:1234:Graine",
-//   "Regroupe les pixels en k classes (k-means++).", a_kmeans},
+    {"kmeans", "Segmentation par k-moyennes", 6,
+     "k:int:3:Nombre de classes|espace:enum(intensite/couleur):intensite:Espace|max_iter:int:50:Itérations max|graine:int:1234:Graine",
+     "Regroupe les pixels en k classes (k-means++).", a_kmeans},
     {NULL, NULL, 0, NULL, NULL, NULL}   /* fin de liste : NE PAS SUPPRIMER */
 };
 
