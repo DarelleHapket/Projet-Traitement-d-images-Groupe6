@@ -1,0 +1,138 @@
+/* ===========================================================================
+ * LOT 5 — Détection de contours : gradient, Laplacien, Canny, Hough
+ * Chapitre 5 du cours (+ fermeture des contours, chapitre 7.3)
+ * Responsable : ____________________ (branche lot5)
+ * ========================================================================= */
+#include "algo.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+/* ===========================================================================
+ * TRAVAIL À FAIRE : écrire les 14 algorithmes ci-dessous.
+ * Les spécifications détaillées (formules, paramètres, sorties) sont dans
+ * CAHIER_DES_CHARGES_6_MEMBRES.md, section « Lot 5 ».
+ *
+ * Pour chaque algorithme :
+ *   1. écrire la fonction   static int a_xxx(const Image *in, const Params *p, Sorties *s)
+ *   2. l'activer dans le tableau ALGOS[] en bas du fichier : ses lignes sont
+ *      déjà prêtes, il suffit d'enlever les "//" au début de chacune
+ *   3. compiler (make) et tester : ./traitimg <id> images/scene.pgm
+ *   4. commit + push sur votre branche lot5
+ *
+ * Liste (identifiant — nom — paramètres "nom:type:défaut:libellé") :
+ *  [ ]  1. derivee                Dérivée discrète 1D (chap. 5)
+ *          Valeur absolue de la dérivée selon x ou y.
+ *          paramètres : axe:enum(x/y):x:Direction|masque:enum(centre/simple):centre:Masque [-1,0,1] ou [-1,1]
+ *  [ ]  2. roberts                Gradient de Roberts (chap. 5)
+ *          2 masques 2x2 (très sensible au bruit).
+ *          paramètres : aucun
+ *  [ ]  3. prewitt                Gradient de Prewitt (chap. 5)
+ *          Moyenneur + dérivée.
+ *          paramètres : aucun
+ *  [ ]  4. sobel                  Gradient de Sobel (chap. 5)
+ *          Lissage gaussien + dérivée (référence du cours).
+ *          paramètres : aucun
+ *  [ ]  5. isotrope               Gradient isotrope (chap. 5)
+ *          Coefficients racine de 2 au centre.
+ *          paramètres : aucun
+ *  [ ]  6. gradient               Gradient complet (Gx, Gy, norme, direction) (chap. 5)
+ *          Toutes les composantes du gradient.
+ *          paramètres : operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur
+ *  [ ]  7. seuil_gradient         Seuillage du gradient (chap. 5)
+ *          Contour si |G| > seuil.
+ *          paramètres : operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil
+ *  [ ]  8. canny                  Détecteur de Canny (chap. 5)
+ *          Lissage, gradient, non-maxima, hystérésis : contours fins.
+ *          paramètres : sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut
+ *  [ ]  9. laplacien              Laplacien (chap. 5)
+ *          Dérivée seconde (décalée de +128).
+ *          paramètres : masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage
+ *  [ ] 10. passage_zero           Passages par zéro du Laplacien (chap. 5)
+ *          Contours = changements de signe.
+ *          paramètres : masque:enum(4/8):4:Masque|seuil:int:20:Seuil d'amplitude
+ *  [ ] 11. log                    Laplacien de gaussienne (LoG / Marr-Hildreth) (chap. 5)
+ *          Lissage puis Laplacien puis passages par zéro.
+ *          paramètres : sigma:float:2.0:Sigma|seuil:float:2:Seuil d'amplitude
+ *  [ ] 12. hough_droites          Transformée de Hough : droites (chap. 5)
+ *          Accumulateur (rho, theta), droites dessinées en rouge.
+ *          paramètres : votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)
+ *  [ ] 13. hough_cercles          Transformée de Hough : cercles (chap. 5)
+ *          Accumulateur (a, b, r), cercles dessinés en rouge.
+ *          paramètres : rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)
+ *  [ ] 14. fermeture_contours     Fermeture des contours (meilleur chemin) (chap. 7)
+ *          Prolonge les extrémités en suivant le gradient maximum.
+ *          paramètres : seuil:int:80:Seuil du gradient|longueur_max:int:15:Longueur max du chemin
+ * ======================================================================== */
+
+/* ---------------------------------------------------------------------------
+ * EXEMPLE (à supprimer ou à adapter) : un algorithme complet très simple.
+ * Il montre comment lire un paramètre, créer l'image résultat et la rendre.
+ *
+ * static int a_exemple(const Image *in, const Params *p, Sorties *s) {
+ *     int d = par_int(p, "decalage", 50);            // lit le paramètre (50 par défaut)
+ *     Image *r = img_copy(in);                       // nouvelle image (on ne modifie jamais in)
+ *     if (!r) { erreur("mémoire insuffisante"); return 1; }
+ *     for (size_t i = 0; i < (size_t)in->w * in->h * in->c; i++)
+ *         r->px[i] = clamp8(in->px[i] + d);          // clamp8 : arrondi + bornage 0..255
+ *     sortie_ajouter(s, "resultat", r);              // le programme enregistre l'image
+ *     return 0;                                      // 0 = succès
+ * }
+ * ------------------------------------------------------------------------- */
+
+/* --------------------------------------------------------------- vos algorithmes */
+
+
+
+/* ------------------------------------------------------------- registre
+ * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
+ * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
+ * ------------------------------------------------------------------------- */
+static const Algo ALGOS[] = {
+//  {"derivee", "Dérivée discrète 1D", 5,
+//   "axe:enum(x/y):x:Direction|masque:enum(centre/simple):centre:Masque [-1,0,1] ou [-1,1]",
+//   "Valeur absolue de la dérivée selon x ou y.", a_derivee},
+//  {"roberts", "Gradient de Roberts", 5,
+//   "",
+//   "2 masques 2x2 (très sensible au bruit).", a_roberts},
+//  {"prewitt", "Gradient de Prewitt", 5,
+//   "",
+//   "Moyenneur + dérivée.", a_prewitt},
+//  {"sobel", "Gradient de Sobel", 5,
+//   "",
+//   "Lissage gaussien + dérivée (référence du cours).", a_sobel},
+//  {"isotrope", "Gradient isotrope", 5,
+//   "",
+//   "Coefficients racine de 2 au centre.", a_isotrope},
+//  {"gradient", "Gradient complet (Gx, Gy, norme, direction)", 5,
+//   "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur",
+//   "Toutes les composantes du gradient.", a_gradient},
+//  {"seuil_gradient", "Seuillage du gradient", 5,
+//   "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil",
+//   "Contour si |G| > seuil.", a_seuil_gradient},
+//  {"canny", "Détecteur de Canny", 5,
+//   "sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut",
+//   "Lissage, gradient, non-maxima, hystérésis : contours fins.", a_canny},
+//  {"laplacien", "Laplacien", 5,
+//   "masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage",
+//   "Dérivée seconde (décalée de +128).", a_laplacien},
+//  {"passage_zero", "Passages par zéro du Laplacien", 5,
+//   "masque:enum(4/8):4:Masque|seuil:int:20:Seuil d'amplitude",
+//   "Contours = changements de signe.", a_passage_zero},
+//  {"log", "Laplacien de gaussienne (LoG / Marr-Hildreth)", 5,
+//   "sigma:float:2.0:Sigma|seuil:float:2:Seuil d'amplitude",
+//   "Lissage puis Laplacien puis passages par zéro.", a_log},
+//  {"hough_droites", "Transformée de Hough : droites", 5,
+//   "votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
+//   "Accumulateur (rho, theta), droites dessinées en rouge.", a_hough_droites},
+//  {"hough_cercles", "Transformée de Hough : cercles", 5,
+//   "rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
+//   "Accumulateur (a, b, r), cercles dessinés en rouge.", a_hough_cercles},
+//  {"fermeture_contours", "Fermeture des contours (meilleur chemin)", 7,
+//   "seuil:int:80:Seuil du gradient|longueur_max:int:15:Longueur max du chemin",
+//   "Prolonge les extrémités en suivant le gradient maximum.", a_fermeture_contours},
+    {NULL, NULL, 0, NULL, NULL, NULL}   /* fin de liste : NE PAS SUPPRIMER */
+};
+
+const Lot LOT5 = {5, "Détection de contours", ALGOS, NB_ELEM(ALGOS) - 1};

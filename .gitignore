@@ -1,0 +1,11 @@
+# fichiers générés : ne jamais commiter
+traitimg
+build/
+*.o
+resultats/
+# éditeurs / système
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

@@ -1,0 +1,35 @@
+name: Vérification
+
+on:
+  push:
+    branches: [ main, 'lot*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  compilation-et-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compilation (les avertissements sont des erreurs)
+        run: make CFLAGS="-std=c11 -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror"
+
+      - name: Tests de tous les lots
+        run: |
+          ./traitimg --generer-images images > /dev/null
+          ./tests/tester_tout.sh | tee rapport.txt
+          echo "### Résultat des tests" >> "$GITHUB_STEP_SUMMARY"
+          tail -1 rapport.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Seul le fichier du lot est modifié (Pull Request)
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'lot')
+        run: |
+          git fetch origin main
+          N="${GITHUB_HEAD_REF#lot}"
+          AUTRES=$(git diff --name-only origin/main...HEAD | grep -v "^src/lot${N}_" || true)
+          if [ -n "$AUTRES" ]; then
+            echo "::error::Fichiers modifiés hors du lot ${N} :"; echo "$AUTRES"; exit 1
+          fi
