@@ -40,7 +40,7 @@
  *  [x]  6. coupe_bande            Filtre coupe-bande (bruit périodique) (chap. 4)
  *          Annule des pics précis du spectre.
  *          paramètres : points:texte:20,0:Points u,v à supprimer (ex. 20,0;0,15)|rayon:int:3:Rayon des trous
- *  [ ]  7. rehaussement_freq      Rehaussement fréquentiel (haute fréquence) (chap. 4)
+ *  [x]  7. rehaussement_freq      Rehaussement fréquentiel (haute fréquence) (chap. 4)
  *          H = 1 + gain x passe-haut.
  *          paramètres : coupure:float:0.1:Fréquence de coupure|gain:float:1.0:Gain
  *  [ ]  8. seuil                  Seuillage global simple (chap. 6)
@@ -325,6 +325,13 @@ static int a_coupe_bande(const Image *in, const Params *p, Sorties *s) {
     return filtrer_frequentiel(in, &f, s);
 }
 
+static int a_rehaussement_freq(const Image *in, const Params *p, Sorties *s) {
+    Filtre f = {0};
+    f.type = F_GAUSS; f.fc = par_float(p, "coupure", 0.1); f.gain = par_float(p, "gain", 1.0);
+    f.rehausse = 1;
+    return filtrer_frequentiel(in, &f, s);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -348,9 +355,9 @@ static const Algo ALGOS[] = {
     {"coupe_bande", "Filtre coupe-bande (bruit périodique)", 4,
      "points:texte:20,0:Points u,v à supprimer (ex. 20,0;0,15)|rayon:int:3:Rayon des trous",
      "Annule des pics précis du spectre.", a_coupe_bande},
-//  {"rehaussement_freq", "Rehaussement fréquentiel (haute fréquence)", 4,
-//   "coupure:float:0.1:Fréquence de coupure|gain:float:1.0:Gain",
-//   "H = 1 + gain x passe-haut.", a_rehaussement_freq},
+    {"rehaussement_freq", "Rehaussement fréquentiel (haute fréquence)", 4,
+     "coupure:float:0.1:Fréquence de coupure|gain:float:1.0:Gain",
+     "H = 1 + gain x passe-haut.", a_rehaussement_freq},
 //  {"seuil", "Seuillage global simple", 6,
 //   "seuil:int:128:Seuil T",
 //   ">= T -> 255, sinon 0.", a_seuil},
