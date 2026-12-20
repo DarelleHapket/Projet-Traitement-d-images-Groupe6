@@ -28,7 +28,7 @@
  *  [x]  2. fft_aller_retour       FFT puis FFT inverse (vérification) (chap. 4)
  *          Reconstruit l'image et mesure l'erreur.
  *          paramètres : aucun
- *  [ ]  3. passe_bas              Filtre passe-bas fréquentiel (chap. 4)
+ *  [x]  3. passe_bas              Filtre passe-bas fréquentiel (chap. 4)
  *          Supprime les hautes fréquences (lissage).
  *          paramètres : coupure:float:0.2:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)
  *  [ ]  4. passe_haut             Filtre passe-haut fréquentiel (chap. 4)
@@ -152,6 +152,9 @@ static Plan *plan_de(Spectre *S, int w, int h) {
     return p;
 }
 
+/* Coordonnées centrées d'un indice de fréquence (équivaut au fft_shift) */
+static int freq_centree(int k, int n) { return k < n / 2 ? k : k - n; }
+
 /* Image du module log(1+|F|), centrée (fréquence nulle au milieu) */
 static Image *image_module(const Spectre *S) {
     Plan *p = plan_new(S->w, S->h);
@@ -175,6 +178,77 @@ static Image *image_phase(const Spectre *S) {
             PIX(r, xs, ys, 0) = clamp8((atan2(S->im[i], S->re[i]) + M_PI) * 255.0 / (2 * M_PI));
         }
     return r;
+}
+
+/* ---- Fonctions de transfert H(u,v) ---- */
+enum { F_IDEAL, F_GAUSS, F_BUTTER };
+
+typedef struct {
+    int type, ordre, passe_haut;
+    double fc, fc2;            /* fréquences de coupure (fraction de Nyquist) */
+    int bande;                 /* 1 = passe-bande entre fc et fc2 */
+    int npts; int px[32], py[32]; int rayon;   /* coupe-bande (notch) */
+    double gain;               /* rehaussement : 1 + gain * passe-haut */
+    int rehausse;
+} Filtre;
+
+static double h_passe_bas(int type, int ordre, double d, double fc) {
+    if (fc <= 0) return 0;
+    if (type == F_IDEAL) return d <= fc ? 1 : 0;
+    if (type == F_GAUSS) return exp(-(d * d) / (2 * fc * fc));
+    return 1.0 / (1.0 + pow(d / fc, 2.0 * ordre));
+}
+
+static double transfert(const Filtre *f, int u, int v, int W, int H) {
+    if (f->npts) {                         /* coupe-bande : trous autour des points */
+        for (int i = 0; i < f->npts; i++) {
+            double d1 = hypot(u - f->px[i], v - f->py[i]);
+            double d2 = hypot(u + f->px[i], v + f->py[i]);   /* point symétrique */
+            if (d1 <= f->rayon || d2 <= f->rayon) return 0;
+        }
+        return 1;
+    }
+    double du = u / (W / 2.0), dv = v / (H / 2.0);
+    double d = sqrt(du * du + dv * dv);    /* 1 = fréquence de Nyquist sur un axe */
+    double bas = h_passe_bas(f->type, f->ordre, d, f->fc);
+    if (f->bande) return h_passe_bas(f->type, f->ordre, d, f->fc2) - bas;
+    if (f->rehausse) return 1.0 + f->gain * (1.0 - bas);
+    return f->passe_haut ? 1.0 - bas : bas;
+}
+
+/* Applique le filtre à chaque canal ; produit résultat, masque et spectre filtré */
+static int filtrer_frequentiel(const Image *in, const Filtre *f, Sorties *s) {
+    Image *r = img_new(in->w, in->h, in->c);
+    Image *masque = NULL, *spec = NULL;
+    for (int c = 0; c < in->c; c++) {
+        Plan *pl = plan_depuis_image(in, c);
+        Spectre *S = spectre_de(pl);
+        if (!masque) masque = img_new(S->w, S->h, 1);
+        for (int y = 0; y < S->h; y++)
+            for (int x = 0; x < S->w; x++) {
+                int u = freq_centree(x, S->w), v = freq_centree(y, S->h);
+                double hv = transfert(f, u, v, S->w, S->h);
+                size_t i = (size_t)y * S->w + x;
+                S->re[i] *= hv; S->im[i] *= hv;
+                if (c == 0) PIX(masque, u + S->w / 2, v + S->h / 2, 0) =
+                    clamp8(255.0 * (f->rehausse ? hv / (1 + f->gain) : hv));
+            }
+        if (c == 0) spec = image_module(S);
+        Plan *o = plan_de(S, in->w, in->h);
+        if (f->passe_haut && !f->rehausse && !f->npts)
+            for (int i = 0; i < in->w * in->h; i++) o->d[i] = fabs(o->d[i]);
+        plan_vers_canal(o, r, c);
+        plan_free(pl); plan_free(o); spectre_free(S);
+    }
+    sortie_ajouter(s, "resultat", r);
+    sortie_ajouter(s, "masque", masque);
+    sortie_ajouter(s, "spectre_filtre", spec);
+    return 0;
+}
+
+static int type_filtre(const Params *p) {
+    const char *t = par_str(p, "type", "butterworth");
+    return !strcmp(t, "ideal") ? F_IDEAL : !strcmp(t, "gaussien") ? F_GAUSS : F_BUTTER;
 }
 
 static int a_spectre(const Image *in, const Params *p, Sorties *s) {
@@ -207,6 +281,13 @@ static int a_aller_retour(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+static int a_passe_bas(const Image *in, const Params *p, Sorties *s) {
+    Filtre f = {0};
+    f.type = type_filtre(p); f.ordre = par_int(p, "ordre", 2); f.fc = par_float(p, "coupure", 0.2);
+    if (f.fc <= 0 || f.fc > 1.5) { erreur("coupure entre 0.01 et 1.5"); return 1; }
+    return filtrer_frequentiel(in, &f, s);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -218,9 +299,9 @@ static const Algo ALGOS[] = {
     {"fft_aller_retour", "FFT puis FFT inverse (vérification)", 4,
      "",
      "Reconstruit l'image et mesure l'erreur.", a_aller_retour},
-//  {"passe_bas", "Filtre passe-bas fréquentiel", 4,
-//   "coupure:float:0.2:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
-//   "Supprime les hautes fréquences (lissage).", a_passe_bas},
+    {"passe_bas", "Filtre passe-bas fréquentiel", 4,
+     "coupure:float:0.2:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
+     "Supprime les hautes fréquences (lissage).", a_passe_bas},
 //  {"passe_haut", "Filtre passe-haut fréquentiel", 4,
 //   "coupure:float:0.1:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
 //   "Supprime les basses fréquences (contours).", a_passe_haut},
