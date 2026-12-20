@@ -55,7 +55,7 @@
  *  [x] 11. isodata                Seuillage itératif (isodata) (chap. 6)
  *          T = (moyenne1 + moyenne2) / 2 jusqu'à convergence.
  *          paramètres : max_iter:int:100:Itérations maximum
- *  [ ] 12. seuil_optimal          Seuillage optimal (deux gaussiennes) (chap. 6)
+ *  [x] 12. seuil_optimal          Seuillage optimal (deux gaussiennes) (chap. 6)
  *          Minimise la probabilité d'erreur P1 E1 + P2 E2.
  *          paramètres : aucun
  *  [ ] 13. seuil_adaptatif        Seuillage local adaptatif (chap. 6)
@@ -427,6 +427,40 @@ static int a_isodata(const Image *in, const Params *p, Sorties *s) {
 }
 
 /* Seuil optimal : modèle à deux gaussiennes, minimise P1 E1 + P2 E2 */
+static int a_seuil_optimal(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    Image *g = img_gris(in);
+    long h[256];
+    histogramme(g, 0, h);
+    int T = seuil_otsu(h);
+    double N = (double)g->w * g->h;
+    for (int it = 0; it < 50; it++) {
+        double n1 = 0, s1 = 0, q1 = 0, n2 = 0, s2 = 0, q2 = 0;
+        for (int k = 0; k < 256; k++)
+            if (k < T) { n1 += h[k]; s1 += (double)k * h[k]; q1 += (double)k * k * h[k]; }
+            else       { n2 += h[k]; s2 += (double)k * h[k]; q2 += (double)k * k * h[k]; }
+        if (!n1 || !n2) break;
+        double P1 = n1 / N, P2 = n2 / N, m1 = s1 / n1, m2 = s2 / n2;
+        double v1 = q1 / n1 - m1 * m1, v2 = q2 / n2 - m2 * m2;
+        double sg1 = sqrt(v1 > 1 ? v1 : 1), sg2 = sqrt(v2 > 1 ? v2 : 1);
+        /* erreur(t) = P1 * P(x >= t | fond) + P2 * P(x < t | objet) */
+        double best = 1e9;
+        int nT = T;
+        for (int t = (int)m1; t <= (int)m2; t++) {
+            double e = P1 * 0.5 * erfc((t - m1) / (sg1 * 1.41421356237309504880)) + P2 * 0.5 * erfc((m2 - t) / (sg2 * 1.41421356237309504880));
+            if (e < best) { best = e; nT = t; }
+        }
+        if (it == 0 || nT != T)
+            printf("  Itération %d : fond N(%.1f, %.1f²) P=%.2f, objet N(%.1f, %.1f²) P=%.2f -> T=%d, P(err)=%.4f\n",
+                   it + 1, m1, sg1, P1, m2, sg2, P2, nT, best);
+        if (nT == T) break;
+        T = nT;
+    }
+    printf("  Seuil optimal : T = %d\n", T);
+    sortie_ajouter(s, "resultat", seuiller(g, T));
+    img_free(g);
+    return 0;
+}
 
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
@@ -466,9 +500,9 @@ static const Algo ALGOS[] = {
     {"isodata", "Seuillage itératif (isodata)", 6,
      "max_iter:int:100:Itérations maximum",
      "T = (moyenne1 + moyenne2) / 2 jusqu'à convergence.", a_isodata},
-//  {"seuil_optimal", "Seuillage optimal (deux gaussiennes)", 6,
-//   "",
-//   "Minimise la probabilité d'erreur P1 E1 + P2 E2.", a_seuil_optimal},
+    {"seuil_optimal", "Seuillage optimal (deux gaussiennes)", 6,
+     "",
+     "Minimise la probabilité d'erreur P1 E1 + P2 E2.", a_seuil_optimal},
 //  {"seuil_adaptatif", "Seuillage local adaptatif", 6,
 //   "fenetre:int:15:Taille de la fenêtre (impaire)|methode:enum(moyenne/bradley/niblack):moyenne:Méthode|k:float:10:Constante (moyenne : T = m + k ; bradley : T = m(1 + k/100) ; niblack : T = m + (k/10) sigma)",
 //   "Seuil calculé autour de chaque pixel (éclairage non uniforme).", a_seuil_adaptatif},
