@@ -22,7 +22,7 @@ Lis la description des 6 lots (section 2), puis **inscris ton nom** dans ce tabl
 
 | Lot | Thème | Chapitres | Algos | Difficulté | Fichier à écrire | Branche | Responsable |
 |---|---|---|---|---|---|---|---|
-| **1** | Histogramme, statistiques, transformations ponctuelles | 1–2 | 18 | ★★☆ | `src/lot1_histogramme.c` | `lot1` | François-Charles ATANGA |
+| **1** | Histogramme, statistiques, transformations ponctuelles | 1–2 | 18 | ★★☆ | `src/lot1_histogramme.c` | `lot1` | _____________ |
 | **2** | Arithmétique et logique entre images, géométrie | 2 | 16 | ★☆☆ | `src/lot2_arith_geometrie.c` | `lot2` | _____________ |
 | **3** | Convolution, filtres, bruit | 3 | 12 | ★★☆ | `src/lot3_filtres.c` | `lot3` | _____________ |
 | **4** | Fourier, filtrage fréquentiel, seuillage, k-moyennes | 4, 6 | 14 | ★★★ | `src/lot4_fourier_seuillage.c` | `lot4` | _____________ |
@@ -33,7 +33,7 @@ Lis la description des 6 lots (section 2), puis **inscris ton nom** dans ce tabl
 
 | Lot | Algorithmes écrits | Pull Request | Fusionné dans `main` |
 |---|---|---|---|
-| 1 | 18 / 18 | — | ☐ |
+| 1 | 0 / 18 | — | ☐ |
 | 2 | 0 / 16 | — | ☐ |
 | 3 | 0 / 12 | — | ☐ |
 | 4 | 0 / 14 | — | ☐ |
