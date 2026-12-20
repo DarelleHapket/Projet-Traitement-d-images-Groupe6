@@ -43,7 +43,7 @@
  *  [x]  7. rehaussement_freq      Rehaussement fréquentiel (haute fréquence) (chap. 4)
  *          H = 1 + gain x passe-haut.
  *          paramètres : coupure:float:0.1:Fréquence de coupure|gain:float:1.0:Gain
- *  [ ]  8. seuil                  Seuillage global simple (chap. 6)
+ *  [x]  8. seuil                  Seuillage global simple (chap. 6)
  *          >= T -> 255, sinon 0.
  *          paramètres : seuil:int:128:Seuil T
  *  [ ]  9. multi_seuils           Seuillage multiple (chap. 6)
@@ -332,6 +332,21 @@ static int a_rehaussement_freq(const Image *in, const Params *p, Sorties *s) {
     return filtrer_frequentiel(in, &f, s);
 }
 
+/* ===================================================== PARTIE SEUILLAGE */
+
+static Image *seuiller(const Image *g, int t) {
+    Image *r = img_new(g->w, g->h, 1);
+    for (int i = 0; i < g->w * g->h; i++) r->px[i] = g->px[i] >= t ? 255 : 0;
+    return r;
+}
+
+static int a_seuil(const Image *in, const Params *p, Sorties *s) {
+    Image *g = img_gris(in);
+    sortie_ajouter(s, "resultat", seuiller(g, par_int(p, "seuil", 128)));
+    img_free(g);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -358,9 +373,9 @@ static const Algo ALGOS[] = {
     {"rehaussement_freq", "Rehaussement fréquentiel (haute fréquence)", 4,
      "coupure:float:0.1:Fréquence de coupure|gain:float:1.0:Gain",
      "H = 1 + gain x passe-haut.", a_rehaussement_freq},
-//  {"seuil", "Seuillage global simple", 6,
-//   "seuil:int:128:Seuil T",
-//   ">= T -> 255, sinon 0.", a_seuil},
+    {"seuil", "Seuillage global simple", 6,
+     "seuil:int:128:Seuil T",
+     ">= T -> 255, sinon 0.", a_seuil},
 //  {"multi_seuils", "Seuillage multiple", 6,
 //   "seuils:texte:85,170:Seuils croissants séparés par des virgules",
 //   "n seuils -> n+1 classes.", a_multi_seuils},
