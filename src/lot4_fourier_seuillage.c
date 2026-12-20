@@ -46,7 +46,7 @@
  *  [x]  8. seuil                  Seuillage global simple (chap. 6)
  *          >= T -> 255, sinon 0.
  *          paramètres : seuil:int:128:Seuil T
- *  [ ]  9. multi_seuils           Seuillage multiple (chap. 6)
+ *  [x]  9. multi_seuils           Seuillage multiple (chap. 6)
  *          n seuils -> n+1 classes.
  *          paramètres : seuils:texte:85,170:Seuils croissants séparés par des virgules
  *  [ ] 10. otsu                   Seuillage automatique d'Otsu (chap. 6)
@@ -347,6 +347,30 @@ static int a_seuil(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+static int a_multi_seuils(const Image *in, const Params *p, Sorties *s) {
+    int T[64], n = 0;
+    const char *c = par_str(p, "seuils", "85,170");
+    while (*c && n < 64) {
+        char *fin;
+        long v = strtol(c, &fin, 10);
+        if (fin == c) break;
+        T[n++] = (int)v; c = fin;
+        while (*c == ',' || *c == ' ' || *c == ';') c++;
+    }
+    if (!n) { erreur("aucun seuil lu"); return 1; }
+    for (int i = 1; i < n; i++) if (T[i] <= T[i - 1]) { erreur("les seuils doivent être croissants"); return 1; }
+    Image *g = img_gris(in), *r = img_new(in->w, in->h, 1);
+    for (int i = 0; i < g->w * g->h; i++) {
+        int cl = 0;
+        while (cl < n && g->px[i] >= T[cl]) cl++;
+        r->px[i] = clamp8(255.0 * cl / n);
+    }
+    printf("  %d classes\n", n + 1);
+    sortie_ajouter(s, "resultat", r);
+    img_free(g);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -376,9 +400,9 @@ static const Algo ALGOS[] = {
     {"seuil", "Seuillage global simple", 6,
      "seuil:int:128:Seuil T",
      ">= T -> 255, sinon 0.", a_seuil},
-//  {"multi_seuils", "Seuillage multiple", 6,
-//   "seuils:texte:85,170:Seuils croissants séparés par des virgules",
-//   "n seuils -> n+1 classes.", a_multi_seuils},
+    {"multi_seuils", "Seuillage multiple", 6,
+     "seuils:texte:85,170:Seuils croissants séparés par des virgules",
+     "n seuils -> n+1 classes.", a_multi_seuils},
 //  {"otsu", "Seuillage automatique d'Otsu", 6,
 //   "",
 //   "Minimise la variance intra-classes.", a_otsu},
