@@ -31,7 +31,7 @@
  *  [x]  3. passe_bas              Filtre passe-bas fréquentiel (chap. 4)
  *          Supprime les hautes fréquences (lissage).
  *          paramètres : coupure:float:0.2:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)
- *  [ ]  4. passe_haut             Filtre passe-haut fréquentiel (chap. 4)
+ *  [x]  4. passe_haut             Filtre passe-haut fréquentiel (chap. 4)
  *          Supprime les basses fréquences (contours).
  *          paramètres : coupure:float:0.1:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)
  *  [ ]  5. passe_bande            Filtre passe-bande fréquentiel (chap. 4)
@@ -288,6 +288,14 @@ static int a_passe_bas(const Image *in, const Params *p, Sorties *s) {
     return filtrer_frequentiel(in, &f, s);
 }
 
+static int a_passe_haut(const Image *in, const Params *p, Sorties *s) {
+    Filtre f = {0};
+    f.type = type_filtre(p); f.ordre = par_int(p, "ordre", 2); f.fc = par_float(p, "coupure", 0.1);
+    f.passe_haut = 1;
+    if (f.fc <= 0 || f.fc > 1.5) { erreur("coupure entre 0.01 et 1.5"); return 1; }
+    return filtrer_frequentiel(in, &f, s);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -302,9 +310,9 @@ static const Algo ALGOS[] = {
     {"passe_bas", "Filtre passe-bas fréquentiel", 4,
      "coupure:float:0.2:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
      "Supprime les hautes fréquences (lissage).", a_passe_bas},
-//  {"passe_haut", "Filtre passe-haut fréquentiel", 4,
-//   "coupure:float:0.1:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
-//   "Supprime les basses fréquences (contours).", a_passe_haut},
+    {"passe_haut", "Filtre passe-haut fréquentiel", 4,
+     "coupure:float:0.1:Fréquence de coupure (fraction de Nyquist)|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
+     "Supprime les basses fréquences (contours).", a_passe_haut},
 //  {"passe_bande", "Filtre passe-bande fréquentiel", 4,
 //   "coupure_basse:float:0.1:Coupure basse|coupure_haute:float:0.4:Coupure haute|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
 //   "Garde une couronne de fréquences.", a_passe_bande},
