@@ -37,7 +37,7 @@
  *  [x]  5. passe_bande            Filtre passe-bande fréquentiel (chap. 4)
  *          Garde une couronne de fréquences.
  *          paramètres : coupure_basse:float:0.1:Coupure basse|coupure_haute:float:0.4:Coupure haute|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)
- *  [ ]  6. coupe_bande            Filtre coupe-bande (bruit périodique) (chap. 4)
+ *  [x]  6. coupe_bande            Filtre coupe-bande (bruit périodique) (chap. 4)
  *          Annule des pics précis du spectre.
  *          paramètres : points:texte:20,0:Points u,v à supprimer (ex. 20,0;0,15)|rayon:int:3:Rayon des trous
  *  [ ]  7. rehaussement_freq      Rehaussement fréquentiel (haute fréquence) (chap. 4)
@@ -305,6 +305,26 @@ static int a_passe_bande(const Image *in, const Params *p, Sorties *s) {
     return filtrer_frequentiel(in, &f, s);
 }
 
+static int a_coupe_bande(const Image *in, const Params *p, Sorties *s) {
+    Filtre f = {0};
+    f.rayon = par_int(p, "rayon", 3);
+    const char *t = par_str(p, "points", "");
+    const char *c = t;
+    while (*c && f.npts < 32) {
+        int x, y, n;
+        if (sscanf(c, " %d , %d%n", &x, &y, &n) != 2) break;
+        f.px[f.npts] = x; f.py[f.npts] = y; f.npts++;
+        c += n;
+        while (*c == ';' || *c == ' ') c++;
+    }
+    if (!f.npts) {
+        erreur("donnez au moins un point 'u,v' (coordonnées par rapport au centre du spectre, "
+               "ex. 20,0;0,15). Regardez d'abord le module avec l'algorithme 'spectre'.");
+        return 1;
+    }
+    return filtrer_frequentiel(in, &f, s);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -325,9 +345,9 @@ static const Algo ALGOS[] = {
     {"passe_bande", "Filtre passe-bande fréquentiel", 4,
      "coupure_basse:float:0.1:Coupure basse|coupure_haute:float:0.4:Coupure haute|type:enum(ideal/gaussien/butterworth):butterworth:Type de filtre|ordre:int:2:Ordre (Butterworth)",
      "Garde une couronne de fréquences.", a_passe_bande},
-//  {"coupe_bande", "Filtre coupe-bande (bruit périodique)", 4,
-//   "points:texte:20,0:Points u,v à supprimer (ex. 20,0;0,15)|rayon:int:3:Rayon des trous",
-//   "Annule des pics précis du spectre.", a_coupe_bande},
+    {"coupe_bande", "Filtre coupe-bande (bruit périodique)", 4,
+     "points:texte:20,0:Points u,v à supprimer (ex. 20,0;0,15)|rayon:int:3:Rayon des trous",
+     "Annule des pics précis du spectre.", a_coupe_bande},
 //  {"rehaussement_freq", "Rehaussement fréquentiel (haute fréquence)", 4,
 //   "coupure:float:0.1:Fréquence de coupure|gain:float:1.0:Gain",
 //   "H = 1 + gain x passe-haut.", a_rehaussement_freq},
