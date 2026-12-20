@@ -58,7 +58,7 @@
  *  [x] 12. seuil_optimal          Seuillage optimal (deux gaussiennes) (chap. 6)
  *          Minimise la probabilité d'erreur P1 E1 + P2 E2.
  *          paramètres : aucun
- *  [ ] 13. seuil_adaptatif        Seuillage local adaptatif (chap. 6)
+ *  [x] 13. seuil_adaptatif        Seuillage local adaptatif (chap. 6)
  *          Seuil calculé autour de chaque pixel (éclairage non uniforme).
  *          paramètres : fenetre:int:15:Taille de la fenêtre (impaire)|methode:enum(moyenne/bradley/niblack):moyenne:Méthode|k:float:10:Constante (moyenne : T = m + k ; bradley : T = m(1 + k/100) ; niblack : T = m + (k/10) sigma)
  *  [ ] 14. kmeans                 Segmentation par k-moyennes (chap. 6)
@@ -462,6 +462,43 @@ static int a_seuil_optimal(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+static int a_seuil_adaptatif(const Image *in, const Params *p, Sorties *s) {
+    int w = par_int(p, "fenetre", 15);
+    const char *meth = par_str(p, "methode", "moyenne");
+    double k = par_float(p, "k", 10);
+    if (w < 3 || w % 2 == 0) { erreur("fenêtre impaire >= 3"); return 1; }
+    Image *g = img_gris(in), *r = img_new(in->w, in->h, 1);
+    int W = g->w, H = g->h, R = w / 2;
+    /* images intégrales (somme et somme des carrés) */
+    double *I = calloc((size_t)(W + 1) * (H + 1), sizeof(double));
+    double *I2 = calloc((size_t)(W + 1) * (H + 1), sizeof(double));
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            double v = PIX(g, x, y, 0);
+            size_t i = (size_t)(y + 1) * (W + 1) + x + 1;
+            I[i] = v + I[i - 1] + I[i - (W + 1)] - I[i - (W + 2)];
+            I2[i] = v * v + I2[i - 1] + I2[i - (W + 1)] - I2[i - (W + 2)];
+        }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            int x0 = x - R < 0 ? 0 : x - R, x1 = x + R >= W ? W - 1 : x + R;
+            int y0 = y - R < 0 ? 0 : y - R, y1 = y + R >= H ? H - 1 : y + R;
+            double n = (double)(x1 - x0 + 1) * (y1 - y0 + 1);
+#define AIRE(T) (T[(size_t)(y1 + 1) * (W + 1) + x1 + 1] - T[(size_t)y0 * (W + 1) + x1 + 1] \
+               - T[(size_t)(y1 + 1) * (W + 1) + x0] + T[(size_t)y0 * (W + 1) + x0])
+            double m = AIRE(I) / n, var = AIRE(I2) / n - m * m;
+            double T;
+            /* objet = pixel nettement plus clair que son voisinage */
+            if (!strcmp(meth, "bradley")) T = m * (1 + k / 100.0);       /* k en % de la moyenne */
+            else if (!strcmp(meth, "niblack")) T = m + (k / 10.0) * sqrt(var > 0 ? var : 0); /* k/10 écart-types */
+            else T = m + k;                                                /* moyenne + C */
+            PIX(r, x, y, 0) = PIX(g, x, y, 0) > T ? 255 : 0;
+        }
+    free(I); free(I2); img_free(g);
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -503,9 +540,9 @@ static const Algo ALGOS[] = {
     {"seuil_optimal", "Seuillage optimal (deux gaussiennes)", 6,
      "",
      "Minimise la probabilité d'erreur P1 E1 + P2 E2.", a_seuil_optimal},
-//  {"seuil_adaptatif", "Seuillage local adaptatif", 6,
-//   "fenetre:int:15:Taille de la fenêtre (impaire)|methode:enum(moyenne/bradley/niblack):moyenne:Méthode|k:float:10:Constante (moyenne : T = m + k ; bradley : T = m(1 + k/100) ; niblack : T = m + (k/10) sigma)",
-//   "Seuil calculé autour de chaque pixel (éclairage non uniforme).", a_seuil_adaptatif},
+    {"seuil_adaptatif", "Seuillage local adaptatif", 6,
+     "fenetre:int:15:Taille de la fenêtre (impaire)|methode:enum(moyenne/bradley/niblack):moyenne:Méthode|k:float:10:Constante (moyenne : T = m + k ; bradley : T = m(1 + k/100) ; niblack : T = m + (k/10) sigma)",
+     "Seuil calculé autour de chaque pixel (éclairage non uniforme).", a_seuil_adaptatif},
 //  {"kmeans", "Segmentation par k-moyennes", 6,
 //   "k:int:3:Nombre de classes|espace:enum(intensite/couleur):intensite:Espace|max_iter:int:50:Itérations max|graine:int:1234:Graine",
 //   "Regroupe les pixels en k classes (k-means++).", a_kmeans},
