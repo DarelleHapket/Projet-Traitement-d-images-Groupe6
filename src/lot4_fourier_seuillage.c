@@ -52,7 +52,7 @@
  *  [x] 10. otsu                   Seuillage automatique d'Otsu (chap. 6)
  *          Minimise la variance intra-classes.
  *          paramètres : aucun
- *  [ ] 11. isodata                Seuillage itératif (isodata) (chap. 6)
+ *  [x] 11. isodata                Seuillage itératif (isodata) (chap. 6)
  *          T = (moyenne1 + moyenne2) / 2 jusqu'à convergence.
  *          paramètres : max_iter:int:100:Itérations maximum
  *  [ ] 12. seuil_optimal          Seuillage optimal (deux gaussiennes) (chap. 6)
@@ -401,6 +401,33 @@ static int a_otsu(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+static int a_isodata(const Image *in, const Params *p, Sorties *s) {
+    int maxit = par_int(p, "max_iter", 100);
+    Image *g = img_gris(in);
+    long h[256];
+    histogramme(g, 0, h);
+    double N = 0, S = 0;
+    for (int k = 0; k < 256; k++) { N += h[k]; S += (double)k * h[k]; }
+    double T = S / N, ancien;
+    int it = 0;
+    do {
+        ancien = T;
+        double n1 = 0, s1 = 0, n2 = 0, s2 = 0;
+        for (int k = 0; k < 256; k++)
+            if (k < T) { n1 += h[k]; s1 += (double)k * h[k]; } else { n2 += h[k]; s2 += (double)k * h[k]; }
+        double m1 = n1 ? s1 / n1 : 0, m2 = n2 ? s2 / n2 : 255;
+        T = (m1 + m2) / 2;
+        it++;
+    } while (fabs(T - ancien) >= 1 && it < maxit);
+    int Ti = (int)ceil(T);
+    printf("  Seuil itératif : T = %d (%d itérations)\n", Ti, it);
+    sortie_ajouter(s, "resultat", seuiller(g, Ti));
+    img_free(g);
+    return 0;
+}
+
+/* Seuil optimal : modèle à deux gaussiennes, minimise P1 E1 + P2 E2 */
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -436,9 +463,9 @@ static const Algo ALGOS[] = {
     {"otsu", "Seuillage automatique d'Otsu", 6,
      "",
      "Minimise la variance intra-classes.", a_otsu},
-//  {"isodata", "Seuillage itératif (isodata)", 6,
-//   "max_iter:int:100:Itérations maximum",
-//   "T = (moyenne1 + moyenne2) / 2 jusqu'à convergence.", a_isodata},
+    {"isodata", "Seuillage itératif (isodata)", 6,
+     "max_iter:int:100:Itérations maximum",
+     "T = (moyenne1 + moyenne2) / 2 jusqu'à convergence.", a_isodata},
 //  {"seuil_optimal", "Seuillage optimal (deux gaussiennes)", 6,
 //   "",
 //   "Minimise la probabilité d'erreur P1 E1 + P2 E2.", a_seuil_optimal},
