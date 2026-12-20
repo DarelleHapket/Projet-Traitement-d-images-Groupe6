@@ -1,7 +1,7 @@
 /* ===========================================================================
  * LOT 4 — Transformée de Fourier, filtrage fréquentiel, seuillage, k-moyennes
  * Chapitres 4 et 6 du cours
- * Responsable : ____________________ (branche lot4)
+ * Responsable : Darelle Hapket (branche lot4)
  * ========================================================================= */
 #include "algo.h"
 #include <stdio.h>
@@ -22,7 +22,7 @@
  *   4. commit + push sur votre branche lot4
  *
  * Liste (identifiant — nom — paramètres "nom:type:défaut:libellé") :
- *  [ ]  1. spectre                Transformée de Fourier : module et phase (chap. 4)
+ *  [x]  1. spectre                Transformée de Fourier : module et phase (chap. 4)
  *          FFT 2D, module log(1+|F|) centré et phase.
  *          paramètres : aucun
  *  [ ]  2. fft_aller_retour       FFT puis FFT inverse (vérification) (chap. 4)
@@ -83,16 +83,111 @@
 
 /* --------------------------------------------------------------- vos algorithmes */
 
+/* ====================================================== PARTIE FOURIER */
 
+typedef struct { int w, h; double *re, *im; } Spectre;   /* w, h : puissances de 2 */
+
+static int puissance2(int n) { int p = 1; while (p < n) p <<= 1; return p; }
+
+/* FFT 1D radix-2 en place (itérative). sens = -1 directe, +1 inverse */
+static void fft1d(double *re, double *im, int n, int sens) {
+    for (int i = 1, j = 0; i < n; i++) {          /* permutation bit-reverse */
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+            double t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
+        }
+    }
+    for (int len = 2; len <= n; len <<= 1) {       /* papillons */
+        double a = sens * 2 * M_PI / len, wr = cos(a), wi = sin(a);
+        for (int i = 0; i < n; i += len) {
+            double cr = 1, ci = 0;
+            for (int k = 0; k < len / 2; k++) {
+                int u = i + k, v = i + k + len / 2;
+                double tr = re[v] * cr - im[v] * ci, ti = re[v] * ci + im[v] * cr;
+                re[v] = re[u] - tr; im[v] = im[u] - ti;
+                re[u] += tr; im[u] += ti;
+                double ncr = cr * wr - ci * wi;
+                ci = cr * wi + ci * wr; cr = ncr;
+            }
+        }
+    }
+    if (sens == 1) for (int i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+
+/* FFT 2D : lignes puis colonnes */
+static void fft2d(Spectre *S, int sens) {
+    for (int y = 0; y < S->h; y++) fft1d(S->re + (size_t)y * S->w, S->im + (size_t)y * S->w, S->w, sens);
+    double *cr = malloc(sizeof(double) * S->h), *ci = malloc(sizeof(double) * S->h);
+    for (int x = 0; x < S->w; x++) {
+        for (int y = 0; y < S->h; y++) { cr[y] = S->re[(size_t)y * S->w + x]; ci[y] = S->im[(size_t)y * S->w + x]; }
+        fft1d(cr, ci, S->h, sens);
+        for (int y = 0; y < S->h; y++) { S->re[(size_t)y * S->w + x] = cr[y]; S->im[(size_t)y * S->w + x] = ci[y]; }
+    }
+    free(cr); free(ci);
+}
+
+/* Plan -> spectre (zero-padding jusqu'à une puissance de 2) */
+static Spectre *spectre_de(const Plan *p) {
+    Spectre *S = malloc(sizeof *S);
+    S->w = puissance2(p->w); S->h = puissance2(p->h);
+    S->re = calloc((size_t)S->w * S->h, sizeof(double));
+    S->im = calloc((size_t)S->w * S->h, sizeof(double));
+    for (int y = 0; y < p->h; y++)
+        for (int x = 0; x < p->w; x++) S->re[(size_t)y * S->w + x] = PL(p, x, y);
+    fft2d(S, -1);
+    return S;
+}
+
+static void spectre_free(Spectre *S) { if (S) { free(S->re); free(S->im); free(S); } }
+
+/* Image du module log(1+|F|), centrée (fréquence nulle au milieu) */
+static Image *image_module(const Spectre *S) {
+    Plan *p = plan_new(S->w, S->h);
+    for (int y = 0; y < S->h; y++)
+        for (int x = 0; x < S->w; x++) {
+            size_t i = (size_t)y * S->w + x;
+            int xs = (x + S->w / 2) % S->w, ys = (y + S->h / 2) % S->h;
+            PL(p, xs, ys) = log(1 + hypot(S->re[i], S->im[i]));
+        }
+    Image *r = plan_vers_image_norm(p);
+    plan_free(p);
+    return r;
+}
+
+static Image *image_phase(const Spectre *S) {
+    Image *r = img_new(S->w, S->h, 1);
+    for (int y = 0; y < S->h; y++)
+        for (int x = 0; x < S->w; x++) {
+            size_t i = (size_t)y * S->w + x;
+            int xs = (x + S->w / 2) % S->w, ys = (y + S->h / 2) % S->h;
+            PIX(r, xs, ys, 0) = clamp8((atan2(S->im[i], S->re[i]) + M_PI) * 255.0 / (2 * M_PI));
+        }
+    return r;
+}
+
+static int a_spectre(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    Plan *pl = plan_depuis_gris(in);
+    Spectre *S = spectre_de(pl);
+    printf("  Taille après zero-padding : %d x %d\n", S->w, S->h);
+    printf("  Composante continue F(0,0) = %.1f (moyenne x N)\n", S->re[0]);
+    sortie_ajouter(s, "module", image_module(S));
+    sortie_ajouter(s, "phase", image_phase(S));
+    plan_free(pl); spectre_free(S);
+    return 0;
+}
 
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
  * ------------------------------------------------------------------------- */
 static const Algo ALGOS[] = {
-//  {"spectre", "Transformée de Fourier : module et phase", 4,
-//   "",
-//   "FFT 2D, module log(1+|F|) centré et phase.", a_spectre},
+    {"spectre", "Transformée de Fourier : module et phase", 4,
+     "",
+     "FFT 2D, module log(1+|F|) centré et phase.", a_spectre},
 //  {"fft_aller_retour", "FFT puis FFT inverse (vérification)", 4,
 //   "",
 //   "Reconstruit l'image et mesure l'erreur.", a_aller_retour},
