@@ -5,17 +5,17 @@ Le dépôt Git local est **déjà prêt** : branche `main` (socle + 6 lots vides
 ## Étape 1 : créer le dépôt sur GitHub
 
 1. Va sur https://github.com, puis **« + » → New repository**.
-2. **Repository name** : `tp-traitement-image-6`
+2. **Repository name** : `Projet-Traitement-d-images-Groupe6`
 3. **Description** : `Projet de traitement d'images en C — 5GI-SI, groupe de 6`
 4. **Visibilité** : **Private** (recommandé pour un projet noté)
 5. ⚠️ **Ne coche RIEN** (pas de README, pas de .gitignore, pas de licence) : le dépôt local les contient déjà.
-6. **Create repository**, puis copie l'URL (`https://github.com/<toi>/tp-traitement-image-6.git`).
+6. **Create repository**, puis copie l'URL (`https://github.com/DarelleHapket/Projet-Traitement-d-images-Groupe6.git`).
 
 ## Étape 2 : pousser le dépôt local
 
 ```bash
 cd "/home/darelle/Documents/5GI-SI/Traitement d'images/tp-traitement-image-6"
-git remote add origin https://github.com/<toi>/tp-traitement-image-6.git
+git remote add origin https://github.com/DarelleHapket/Projet-Traitement-d-images-Groupe6.git
 git push -u origin main
 git push origin lot1 lot2 lot3 lot4 lot5 lot6
 ```
@@ -69,15 +69,15 @@ Le fichier `.github/workflows/verification.yml` compile le projet et lance les t
 
 Salut à tous,
 
-Le dépôt du projet est prêt : `https://github.com/<toi>/tp-traitement-image-6`
+Le dépôt du projet est prêt : `https://github.com/DarelleHapket/Projet-Traitement-d-images-Groupe6`
 
 1. **Accepte l'invitation** GitHub (regarde tes e-mails).
 2. **Lis le README** : il présente les 6 lots. **Choisis ton lot** et annonce-le sur le groupe (premier arrivé, premier servi).
 3. **Lis en entier** `CAHIER_DES_CHARGES_6_MEMBRES.md` : ta fiche (section 7) décrit exactement ce que chaque algorithme doit faire.
 4. **Clone et place-toi sur ta branche** :
    ```bash
-   git clone https://github.com/<toi>/tp-traitement-image-6.git
-   cd tp-traitement-image-6
+   git clone https://github.com/DarelleHapket/Projet-Traitement-d-images-Groupe6.git
+   cd Projet-Traitement-d-images-Groupe6
    git checkout lotN        # N = ton numéro de lot
    make
    ```

@@ -191,7 +191,7 @@ Déclarés dans `src/image.h` et `src/algo.h`. **Utilise-les au lieu de les ré�
 ## 5. Organisation du dépôt : qui touche à quoi
 
 ```
-tp-traitement-image-6/
+Projet-Traitement-d-images-Groupe6/
 ├── README.md                        présentation, compilation, utilisation
 ├── CAHIER_DES_CHARGES_6_MEMBRES.md  ← ce document
 ├── CONTRIBUTING.md                  workflow Git pas à pas

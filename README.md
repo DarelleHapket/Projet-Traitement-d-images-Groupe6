@@ -228,8 +228,8 @@ La **segmentation en régions** (division-fusion, croissance de régions), les *
 ## 3. Démarrer (pour chaque étudiant)
 
 ```bash
-git clone <URL-du-dépôt>
-cd tp-traitement-image-6
+git clone https://github.com/DarelleHapket/Projet-Traitement-d-images-Groupe6.git
+cd Projet-Traitement-d-images-Groupe6
 git checkout -b lotN            # N = numéro de ton lot (1 à 6)
 make                            # compile le programme ./traitimg
 ./tests/tester_tout.sh N        # au début : tous tes algorithmes sont « A FAIRE »
@@ -315,7 +315,7 @@ Format accepté : PGM (gris) et PPM (couleur), en ASCII ou en binaire. Pour conv
 ## 5. Structure du projet
 
 ```
-tp-traitement-image-6/
+Projet-Traitement-d-images-Groupe6/
 ├── README.md  CAHIER_DES_CHARGES_6_MEMBRES.md  CONTRIBUTING.md  GITHUB_SETUP.md
 ├── Makefile
 ├── src/

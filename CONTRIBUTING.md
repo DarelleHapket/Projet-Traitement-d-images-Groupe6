@@ -29,8 +29,8 @@ git config --global user.email "ton-email@exemple.com"   # le même que sur GitH
 Accepte d'abord l'invitation GitHub (reçue par e-mail), puis :
 
 ```bash
-git clone <url-du-depot>
-cd tp-traitement-image-6
+git clone https://github.com/DarelleHapket/Projet-Traitement-d-images-Groupe6.git
+cd Projet-Traitement-d-images-Groupe6
 ```
 
 ### 2. Se placer sur sa branche
