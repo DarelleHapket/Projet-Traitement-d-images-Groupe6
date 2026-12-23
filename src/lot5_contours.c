@@ -4,6 +4,7 @@
  * Responsable : ____________________ (branche lot5)
  * ========================================================================= */
 #include "algo.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,7 +41,7 @@
  *  [x]  6. gradient               Gradient complet (Gx, Gy, norme, direction) (chap. 5)
  *          Toutes les composantes du gradient.
  *          paramètres : operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur
- *  [ ]  7. seuil_gradient         Seuillage du gradient (chap. 5)
+ *  [x]  7. seuil_gradient         Seuillage du gradient (chap. 5)
  *          Contour si |G| > seuil.
  *          paramètres : operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil
  *  [ ]  8. canny                  Détecteur de Canny (chap. 5)
@@ -91,6 +92,27 @@
  * par_int / par_float du socle reviennent à la valeur par défaut quand la
  * saisie est illisible ; le cahier des charges demande un message d'erreur.
  * Chaque fonction renvoie 1 si la valeur est acceptée, 0 sinon.            */
+
+static int lire_entier(const Params *p, const char *nom, int def,
+                       int mini, int maxi, int *v) {
+    const char *t = par_str(p, nom, "");
+    long x = def;
+    if (*t) {
+        char *fin;
+        errno = 0;
+        x = strtol(t, &fin, 10);
+        if (fin == t || *fin || errno) {
+            erreur("%s : nombre entier attendu (reçu « %s »)", nom, t);
+            return 0;
+        }
+    }
+    if (x < mini || x > maxi) {
+        erreur("%s doit être compris entre %d et %d", nom, mini, maxi);
+        return 0;
+    }
+    *v = (int)x;
+    return 1;
+}
 
 /* Renvoie l'indice du choix dans la liste (terminée par NULL), ou -1 */
 static int lire_choix(const Params *p, const char *nom,
@@ -266,6 +288,30 @@ static int a_gradient(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+/* ------------------------------------------------------- 7. seuil_gradient
+ * contour (255) si |G| > seuil, sinon 0                                    */
+static int a_seuil_gradient(const Image *in, const Params *p, Sorties *s) {
+    int op = lire_choix(p, "operateur", NOMS_OPERATEURS);
+    if (op < 0) return 1;
+    int seuil;
+    if (!lire_entier(p, "seuil", 60, 0, 100000, &seuil)) return 1;
+
+    Plan *src = plan_depuis_gris(in), *gx = NULL, *gy = NULL, *n = NULL;
+    Image *r = NULL;
+    if (src && gradient_complet(src, op, &gx, &gy, &n))
+        r = img_new(src->w, src->h, 1);
+    if (r)
+        for (size_t i = 0; i < (size_t)r->w * r->h; i++)
+            r->px[i] = n->d[i] > seuil ? 255 : 0;
+    plan_free(src);
+    plan_free(gx);
+    plan_free(gy);
+    plan_free(n);
+    if (!r) return memoire_insuffisante();
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -289,9 +335,9 @@ static const Algo ALGOS[] = {
     {"gradient", "Gradient complet (Gx, Gy, norme, direction)", 5,
      "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur",
      "Toutes les composantes du gradient.", a_gradient},
-//  {"seuil_gradient", "Seuillage du gradient", 5,
-//   "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil",
-//   "Contour si |G| > seuil.", a_seuil_gradient},
+    {"seuil_gradient", "Seuillage du gradient", 5,
+     "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil",
+     "Contour si |G| > seuil.", a_seuil_gradient},
 //  {"canny", "Détecteur de Canny", 5,
 //   "sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut",
 //   "Lissage, gradient, non-maxima, hystérésis : contours fins.", a_canny},
