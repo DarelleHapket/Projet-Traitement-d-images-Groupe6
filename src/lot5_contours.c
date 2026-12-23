@@ -56,7 +56,7 @@
  *  [x] 11. log                    Laplacien de gaussienne (LoG / Marr-Hildreth) (chap. 5)
  *          Lissage puis Laplacien puis passages par zéro.
  *          paramètres : sigma:float:2.0:Sigma|seuil:float:2:Seuil d'amplitude
- *  [ ] 12. hough_droites          Transformée de Hough : droites (chap. 5)
+ *  [x] 12. hough_droites          Transformée de Hough : droites (chap. 5)
  *          Accumulateur (rho, theta), droites dessinées en rouge.
  *          paramètres : votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)
  *  [ ] 13. hough_cercles          Transformée de Hough : cercles (chap. 5)
@@ -545,6 +545,174 @@ static int a_log(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+/* ============================================================ outils Hough */
+
+typedef struct { int x, y; } Point;
+
+/* Carte de contours 0/255 : l'image grise telle quelle si elle est déjà
+ * binaire, sinon |Sobel| >= seuil                                          */
+static Image *carte_contours(const Image *in, int seuil) {
+    Image *g = img_gris(in);
+    if (!g) return NULL;
+    size_t n = (size_t)g->w * g->h, i = 0;
+    while (i < n && (g->px[i] == 0 || g->px[i] == 255)) i++;
+    if (i == n) return g;
+
+    Plan *src = plan_depuis_image(g, 0), *gx = NULL, *gy = NULL, *m = NULL;
+    int ok = src && gradient_complet(src, OP_SOBEL, &gx, &gy, &m);
+    if (ok)
+        for (i = 0; i < n; i++) g->px[i] = m->d[i] >= seuil - EPS ? 255 : 0;
+    plan_free(src);
+    plan_free(gx);
+    plan_free(gy);
+    plan_free(m);
+    if (!ok) {
+        img_free(g);
+        return NULL;
+    }
+    return g;
+}
+
+/* Liste des pixels à 255 ; *nb reçoit leur nombre. NULL si mémoire pleine  */
+static Point *points_contour(const Image *c, size_t *nb) {
+    size_t n = (size_t)c->w * c->h, k = 0;
+    for (size_t i = 0; i < n; i++) k += c->px[i] == 255;
+    Point *pts = malloc((k ? k : 1) * sizeof *pts);
+    if (!pts) return NULL;
+    k = 0;
+    for (int y = 0; y < c->h; y++)
+        for (int x = 0; x < c->w; x++)
+            if (PIX(c, x, y, 0) == 255) {
+                pts[k].x = x;
+                pts[k].y = y;
+                k++;
+            }
+    *nb = k;
+    return pts;
+}
+
+/* Copie couleur de l'image, pour y dessiner en rouge */
+static Image *en_couleur(const Image *in) {
+    if (in->c == 3) return img_copy(in);
+    Image *r = img_new(in->w, in->h, 3);
+    if (!r) return NULL;
+    for (size_t i = 0; i < (size_t)in->w * in->h; i++)
+        r->px[3 * i] = r->px[3 * i + 1] = r->px[3 * i + 2] = in->px[i];
+    return r;
+}
+
+static void point_rouge(Image *im, int x, int y) {
+    if (x < 0 || y < 0 || x >= im->w || y >= im->h) return;
+    PIX(im, x, y, 0) = 255;
+    PIX(im, x, y, 1) = 0;
+    PIX(im, x, y, 2) = 0;
+}
+
+/* ------------------------------------------------------- 12. hough_droites
+ * Chaque point de contour vote pour rho = x cos(theta) + y sin(theta),
+ * theta de 0 à 179 degrés. L'accumulateur a 180 colonnes (theta) et
+ * 2 D + 1 lignes (rho de -D à D, D = diagonale de l'image).                */
+#define NB_THETA 180
+#define VOIS_THETA 10          /* voisinage effacé autour d'un pic (degrés) */
+#define VOIS_RHO 10            /* idem (pixels)                             */
+
+static void effacer_pic(long *acc, int nrho, int theta, int rho) {
+    int diag = nrho / 2;
+    for (int dt = -VOIS_THETA; dt <= VOIS_THETA; dt++)
+        for (int dr = -VOIS_RHO; dr <= VOIS_RHO; dr++) {
+            int t = theta + dt, r = rho + dr;
+            /* (theta + 180, rho) et (theta, -rho) désignent la même droite */
+            if (t < 0 || t >= NB_THETA) {
+                t += t < 0 ? NB_THETA : -NB_THETA;
+                r = 2 * diag - r;
+            }
+            if (r >= 0 && r < nrho) acc[(size_t)r * NB_THETA + t] = 0;
+        }
+}
+
+static void tracer_droite(Image *im, double rho, double c, double s) {
+    if (fabs(s) >= fabs(c)) {              /* plutôt horizontale : y(x) */
+        for (int x = 0; x < im->w; x++) {
+            double y = (rho - x * c) / s;
+            if (y > -1 && y < im->h) point_rouge(im, x, (int)lround(y));
+        }
+    } else {                               /* plutôt verticale : x(y)   */
+        for (int y = 0; y < im->h; y++) {
+            double x = (rho - y * s) / c;
+            if (x > -1 && x < im->w) point_rouge(im, (int)lround(x), y);
+        }
+    }
+}
+
+static int a_hough_droites(const Image *in, const Params *p, Sorties *s) {
+    int votes_min, max_droites, seuil;
+    if (!lire_entier(p, "votes_min", 50, 1, 100000000, &votes_min)) return 1;
+    if (!lire_entier(p, "max_droites", 10, 1, 1000, &max_droites)) return 1;
+    if (!lire_entier(p, "seuil_contour", 100, 1, 100000, &seuil)) return 1;
+
+    int diag = (int)ceil(hypot(in->w - 1, in->h - 1));
+    int nrho = 2 * diag + 1;
+    Image *contours = carte_contours(in, seuil);
+    size_t nb = 0;
+    Point *pts = contours ? points_contour(contours, &nb) : NULL;
+    long *acc = calloc((size_t)nrho * NB_THETA, sizeof *acc);
+    Image *droites = en_couleur(in);
+    Image *vacc = img_new(NB_THETA, nrho, 1);
+    int rc = 1;
+
+    if (!contours || !pts || !acc || !droites || !vacc) {
+        memoire_insuffisante();
+        goto fin;
+    }
+
+    double cs[NB_THETA], sn[NB_THETA];
+    for (int t = 0; t < NB_THETA; t++) {
+        cs[t] = cos(t * M_PI / 180);
+        sn[t] = sin(t * M_PI / 180);
+    }
+    for (size_t i = 0; i < nb; i++)
+        for (int t = 0; t < NB_THETA; t++) {
+            long r = lround(pts[i].x * cs[t] + pts[i].y * sn[t]) + diag;
+            acc[(size_t)r * NB_THETA + t]++;
+        }
+
+    /* image de l'accumulateur, normalisée AVANT l'effacement des pics */
+    size_t taille = (size_t)nrho * NB_THETA;
+    long maxi = 1;
+    for (size_t i = 0; i < taille; i++)
+        if (acc[i] > maxi) maxi = acc[i];
+    for (size_t i = 0; i < taille; i++)
+        vacc->px[i] = clamp8(255.0 * acc[i] / maxi);
+
+    int trouvees = 0;
+    while (trouvees < max_droites) {
+        size_t best = 0;
+        for (size_t i = 1; i < taille; i++)
+            if (acc[i] > acc[best]) best = i;
+        if (acc[best] < votes_min) break;
+        int t = (int)(best % NB_THETA), r = (int)(best / NB_THETA);
+        printf("  Droite %d : theta = %d deg, rho = %d, votes = %ld\n",
+               trouvees + 1, t, r - diag, acc[best]);
+        tracer_droite(droites, r - diag, cs[t], sn[t]);
+        effacer_pic(acc, nrho, t, r);
+        trouvees++;
+    }
+    printf("  %d droite(s) détectée(s)\n", trouvees);
+
+    sortie_ajouter(s, "droites", droites);
+    sortie_ajouter(s, "accumulateur", vacc);
+    sortie_ajouter(s, "contours_utilises", contours);
+    droites = vacc = contours = NULL;       /* appartiennent aux sorties */
+    rc = 0;
+fin:
+    img_free(contours);
+    img_free(droites);
+    img_free(vacc);
+    free(pts);
+    free(acc);
+    return rc;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -583,9 +751,9 @@ static const Algo ALGOS[] = {
     {"log", "Laplacien de gaussienne (LoG / Marr-Hildreth)", 5,
      "sigma:float:2.0:Sigma|seuil:float:2:Seuil d'amplitude",
      "Lissage puis Laplacien puis passages par zéro.", a_log},
-//  {"hough_droites", "Transformée de Hough : droites", 5,
-//   "votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
-//   "Accumulateur (rho, theta), droites dessinées en rouge.", a_hough_droites},
+    {"hough_droites", "Transformée de Hough : droites", 5,
+     "votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
+     "Accumulateur (rho, theta), droites dessinées en rouge.", a_hough_droites},
 //  {"hough_cercles", "Transformée de Hough : cercles", 5,
 //   "rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
 //   "Accumulateur (a, b, r), cercles dessinés en rouge.", a_hough_cercles},
