@@ -1,7 +1,7 @@
 /* ===========================================================================
  * LOT 5 — Détection de contours : gradient, Laplacien, Canny, Hough
  * Chapitre 5 du cours (+ fermeture des contours, chapitre 7.3)
- * Responsable : ____________________ (branche lot5)
+ * Responsable : KOUNOU NTEDE Lucrece (branche lot5)
  * ========================================================================= */
 #include "algo.h"
 #include <errno.h>
