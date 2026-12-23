@@ -37,7 +37,7 @@
  *  [x]  5. isotrope               Gradient isotrope (chap. 5)
  *          Coefficients racine de 2 au centre.
  *          paramètres : aucun
- *  [ ]  6. gradient               Gradient complet (Gx, Gy, norme, direction) (chap. 5)
+ *  [x]  6. gradient               Gradient complet (Gx, Gy, norme, direction) (chap. 5)
  *          Toutes les composantes du gradient.
  *          paramètres : operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur
  *  [ ]  7. seuil_gradient         Seuillage du gradient (chap. 5)
@@ -111,6 +111,9 @@ static int memoire_insuffisante(void) {
 /* ================================================================= gradient */
 
 enum { OP_SOBEL, OP_PREWITT, OP_ROBERTS, OP_ISOTROPE };
+static const char *const NOMS_OPERATEURS[] =
+    {"sobel", "prewitt", "roberts", "isotrope", NULL};
+
 /* Calcule Gx et Gy avec l'opérateur choisi. Renvoie 1 si succès ; en cas
  * d'échec, *gx et *gy valent NULL.
  *   Sobel / Prewitt / isotrope : Gx = [[-1,0,1],[-c,0,c],[-1,0,1]] avec
@@ -232,6 +235,37 @@ static int a_isotrope(const Image *in, const Params *p, Sorties *s) {
     return sortie_norme(in, s, OP_ISOTROPE);
 }
 
+/* ------------------------------------------------------------- 6. gradient
+ * norme, gx + 128, gy + 128, direction = atan2(gy, gx) * 127/pi + 128      */
+static int a_gradient(const Image *in, const Params *p, Sorties *s) {
+    int op = lire_choix(p, "operateur", NOMS_OPERATEURS);
+    if (op < 0) return 1;
+
+    Plan *src = plan_depuis_gris(in), *gx = NULL, *gy = NULL, *n = NULL;
+    Image *out[4] = {NULL, NULL, NULL, NULL};
+    if (src && gradient_complet(src, op, &gx, &gy, &n)) {
+        out[0] = plan_vers_image(n);
+        out[1] = plan_vers_image_decal(gx);
+        out[2] = plan_vers_image_decal(gy);
+        out[3] = img_new(src->w, src->h, 1);
+        if (out[3])
+            for (size_t i = 0; i < (size_t)src->w * src->h; i++)
+                out[3]->px[i] =
+                    clamp8(atan2(gy->d[i], gx->d[i]) * 127.0 / M_PI + 128.0);
+    }
+    plan_free(src);
+    plan_free(gx);
+    plan_free(gy);
+    plan_free(n);
+    if (!out[0] || !out[1] || !out[2] || !out[3]) {
+        for (int i = 0; i < 4; i++) img_free(out[i]);
+        return memoire_insuffisante();
+    }
+    static const char *const NOMS[4] = {"norme", "gx", "gy", "direction"};
+    for (int i = 0; i < 4; i++) sortie_ajouter(s, NOMS[i], out[i]);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -252,9 +286,9 @@ static const Algo ALGOS[] = {
     {"isotrope", "Gradient isotrope", 5,
      "",
      "Coefficients racine de 2 au centre.", a_isotrope},
-//  {"gradient", "Gradient complet (Gx, Gy, norme, direction)", 5,
-//   "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur",
-//   "Toutes les composantes du gradient.", a_gradient},
+    {"gradient", "Gradient complet (Gx, Gy, norme, direction)", 5,
+     "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur",
+     "Toutes les composantes du gradient.", a_gradient},
 //  {"seuil_gradient", "Seuillage du gradient", 5,
 //   "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil",
 //   "Contour si |G| > seuil.", a_seuil_gradient},
