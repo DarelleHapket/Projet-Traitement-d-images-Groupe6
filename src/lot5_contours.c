@@ -62,7 +62,7 @@
  *  [x] 13. hough_cercles          Transformée de Hough : cercles (chap. 5)
  *          Accumulateur (a, b, r), cercles dessinés en rouge.
  *          paramètres : rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)
- *  [ ] 14. fermeture_contours     Fermeture des contours (meilleur chemin) (chap. 7)
+ *  [x] 14. fermeture_contours     Fermeture des contours (meilleur chemin) (chap. 7)
  *          Prolonge les extrémités en suivant le gradient maximum.
  *          paramètres : seuil:int:80:Seuil du gradient|longueur_max:int:15:Longueur max du chemin
  * ======================================================================== */
@@ -889,6 +889,182 @@ fin:
     return rc;
 }
 
+/* -------------------------------------------------- 14. fermeture_contours
+ * Contours fins (non-maxima de Sobel > seuil). Depuis chaque extrémité
+ * (pixel à 1 seul voisin), on avance vers le voisin de plus forte norme de
+ * gradient, pendant au plus longueur_max pixels. Le chemin n'est conservé que
+ * s'il rejoint un autre contour.                                            */
+#define VOIS_LOCAL 5   /* pixels du contour de départ qui ne comptent pas */
+
+/* Directions des 8 voisins, dans l'ordre circulaire */
+static const int D8X[8] = {1, 1, 0, -1, -1, -1, 0, 1};
+static const int D8Y[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+
+static int dedans(const Image *im, int x, int y) {
+    return x >= 0 && y >= 0 && x < im->w && y < im->h;
+}
+
+/* Nombre de voisins allumés ; *dir reçoit la direction de l'un d'eux */
+static int voisins_contour(const Image *c, int x, int y, int *dir) {
+    int n = 0;
+    for (int d = 0; d < 8; d++) {
+        int u = x + D8X[d], v = y + D8Y[d];
+        if (dedans(c, u, v) && PIX(c, u, v, 0)) {
+            n++;
+            *dir = d;
+        }
+    }
+    return n;
+}
+
+/* Marque avec « jeton » le départ et les pixels du même contour situés à au
+ * plus VOIS_LOCAL pas de lui (parcours en largeur). file : (2V+1)² cases.  */
+static void marquer_local(const Image *c, size_t depart, int *marque,
+                          int jeton, size_t *file) {
+    size_t tete = 0, queue = 0;
+    file[queue++] = depart;
+    marque[depart] = jeton;
+    for (int pas = 0; pas < VOIS_LOCAL; pas++) {
+        size_t fin = queue;
+        while (tete < fin) {
+            size_t i = file[tete++];
+            int x = (int)(i % (size_t)c->w), y = (int)(i / (size_t)c->w);
+            for (int d = 0; d < 8; d++) {
+                int u = x + D8X[d], v = y + D8Y[d];
+                if (!dedans(c, u, v) || !PIX(c, u, v, 0)) continue;
+                size_t j = (size_t)v * c->w + u;
+                if (marque[j] != jeton) {
+                    marque[j] = jeton;
+                    file[queue++] = j;
+                }
+            }
+        }
+    }
+}
+
+/* Le pixel (x,y) touche-t-il un contour qui n'est ni le voisinage du départ
+ * ni le chemin en cours (tous deux marqués « jeton ») ?                    */
+static int rejoint(const Image *c, int x, int y, const int *marque, int jeton) {
+    for (int d = 0; d < 8; d++) {
+        int u = x + D8X[d], v = y + D8Y[d];
+        if (dedans(c, u, v) && PIX(c, u, v, 0) &&
+            marque[(size_t)v * c->w + u] != jeton)
+            return 1;
+    }
+    return 0;
+}
+
+/* Suit le meilleur chemin depuis (x,y) dans la direction dir. Renvoie la
+ * longueur du chemin s'il rejoint un contour, 0 sinon.                     */
+static int suivre_chemin(const Image *c, const Plan *norme, int x, int y,
+                         int dir, int longueur_max, int *marque, int jeton,
+                         size_t *chemin) {
+    /* en avant : tout droit (préféré en cas d'égalité), puis à ±45 degrés */
+    static const int TOURNER[3] = {0, -1, 1};
+    for (int l = 0; l < longueur_max; l++) {
+        double meilleur = EPS;
+        int choix = -1;
+        for (int k = 0; k < 3; k++) {
+            int d = (dir + TOURNER[k] + 8) % 8;
+            int u = x + D8X[d], v = y + D8Y[d];
+            if (!dedans(c, u, v) || marque[(size_t)v * c->w + u] == jeton)
+                continue;
+            if (PL(norme, u, v) > meilleur + EPS) {
+                meilleur = PL(norme, u, v);
+                choix = d;
+            }
+        }
+        if (choix < 0) return 0;              /* zone plate ou bord */
+        dir = choix;
+        x += D8X[dir];
+        y += D8Y[dir];
+        size_t i = (size_t)y * c->w + x;
+        if (PIX(c, x, y, 0)) return l;        /* arrivé sur un contour */
+        chemin[l] = i;
+        marque[i] = jeton;
+        if (rejoint(c, x, y, marque, jeton)) return l + 1;
+    }
+    return 0;
+}
+
+static int a_fermeture_contours(const Image *in, const Params *p, Sorties *s) {
+    int seuil, longueur_max;
+    if (!lire_entier(p, "seuil", 80, 0, 100000, &seuil)) return 1;
+    if (!lire_entier(p, "longueur_max", 15, 1, 100000, &longueur_max)) return 1;
+
+    size_t n = (size_t)in->w * in->h;
+    if ((size_t)longueur_max > n) longueur_max = (int)n;
+
+    Plan *src = plan_depuis_gris(in), *gx = NULL, *gy = NULL, *m = NULL;
+    Plan *fins = NULL;
+    if (src && gradient_complet(src, OP_SOBEL, &gx, &gy, &m))
+        fins = non_maxima(gx, gy, m);
+
+    Image *avant = img_new(in->w, in->h, 1), *res = NULL, *vis = NULL;
+    int *marque = calloc(n, sizeof *marque);
+    size_t *chemin = malloc((size_t)longueur_max * sizeof *chemin);
+    size_t file[(2 * VOIS_LOCAL + 1) * (2 * VOIS_LOCAL + 1)];
+    int rc = 1;
+
+    if (!fins || !avant || !marque || !chemin) {
+        memoire_insuffisante();
+        goto fin;
+    }
+    for (size_t i = 0; i < n; i++)
+        avant->px[i] = fins->d[i] > seuil ? 255 : 0;
+    res = img_copy(avant);
+    vis = en_couleur(avant);
+    if (!res || !vis) {
+        memoire_insuffisante();
+        goto fin;
+    }
+
+    int extremites = 0, fermes = 0, ajoutes = 0, jeton = 0;
+    for (int y = 0; y < in->h; y++)
+        for (int x = 0; x < in->w; x++) {
+            int vers = 0;
+            if (!PIX(avant, x, y, 0) || voisins_contour(avant, x, y, &vers) != 1)
+                continue;
+            extremites++;
+            /* déjà raccordée par un chemin précédent ? */
+            if (voisins_contour(res, x, y, &vers) != 1) continue;
+            jeton++;
+            marquer_local(res, (size_t)y * in->w + x, marque, jeton, file);
+            /* « en avançant » : à l'opposé de l'unique voisin */
+            int l = suivre_chemin(res, m, x, y, (vers + 4) % 8, longueur_max,
+                                  marque, jeton, chemin);
+            if (l <= 0) continue;
+            fermes++;
+            for (int k = 0; k < l; k++) {
+                size_t i = chemin[k];
+                res->px[i] = 255;
+                point_rouge(vis, (int)(i % (size_t)in->w),
+                                 (int)(i / (size_t)in->w));
+                ajoutes++;
+            }
+        }
+    printf("  %d extrémité(s), %d chemin(s) ajouté(s), %d pixel(s) ajouté(s)\n",
+           extremites, fermes, ajoutes);
+
+    sortie_ajouter(s, "resultat", res);
+    sortie_ajouter(s, "visualisation", vis);
+    sortie_ajouter(s, "avant_fermeture", avant);
+    res = vis = avant = NULL;               /* appartiennent aux sorties */
+    rc = 0;
+fin:
+    plan_free(src);
+    plan_free(gx);
+    plan_free(gy);
+    plan_free(m);
+    plan_free(fins);
+    img_free(avant);
+    img_free(res);
+    img_free(vis);
+    free(marque);
+    free(chemin);
+    return rc;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -933,9 +1109,9 @@ static const Algo ALGOS[] = {
     {"hough_cercles", "Transformée de Hough : cercles", 5,
      "rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
      "Accumulateur (a, b, r), cercles dessinés en rouge.", a_hough_cercles},
-//  {"fermeture_contours", "Fermeture des contours (meilleur chemin)", 7,
-//   "seuil:int:80:Seuil du gradient|longueur_max:int:15:Longueur max du chemin",
-//   "Prolonge les extrémités en suivant le gradient maximum.", a_fermeture_contours},
+    {"fermeture_contours", "Fermeture des contours (meilleur chemin)", 7,
+     "seuil:int:80:Seuil du gradient|longueur_max:int:15:Longueur max du chemin",
+     "Prolonge les extrémités en suivant le gradient maximum.", a_fermeture_contours},
     {NULL, NULL, 0, NULL, NULL, NULL}   /* fin de liste : NE PAS SUPPRIMER */
 };
 
