@@ -28,7 +28,7 @@
  *  [x]  2. roberts                Gradient de Roberts (chap. 5)
  *          2 masques 2x2 (très sensible au bruit).
  *          paramètres : aucun
- *  [ ]  3. prewitt                Gradient de Prewitt (chap. 5)
+ *  [x]  3. prewitt                Gradient de Prewitt (chap. 5)
  *          Moyenneur + dérivée.
  *          paramètres : aucun
  *  [ ]  4. sobel                  Gradient de Sobel (chap. 5)
@@ -217,6 +217,11 @@ static int a_roberts(const Image *in, const Params *p, Sorties *s) {
     return sortie_norme(in, s, OP_ROBERTS);
 }
 
+static int a_prewitt(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    return sortie_norme(in, s, OP_PREWITT);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -228,9 +233,9 @@ static const Algo ALGOS[] = {
     {"roberts", "Gradient de Roberts", 5,
      "",
      "2 masques 2x2 (très sensible au bruit).", a_roberts},
-//  {"prewitt", "Gradient de Prewitt", 5,
-//   "",
-//   "Moyenneur + dérivée.", a_prewitt},
+    {"prewitt", "Gradient de Prewitt", 5,
+     "",
+     "Moyenneur + dérivée.", a_prewitt},
 //  {"sobel", "Gradient de Sobel", 5,
 //   "",
 //   "Lissage gaussien + dérivée (référence du cours).", a_sobel},
