@@ -22,7 +22,7 @@
  *   4. commit + push sur votre branche lot5
  *
  * Liste (identifiant — nom — paramètres "nom:type:défaut:libellé") :
- *  [ ]  1. derivee                Dérivée discrète 1D (chap. 5)
+ *  [x]  1. derivee                Dérivée discrète 1D (chap. 5)
  *          Valeur absolue de la dérivée selon x ou y.
  *          paramètres : axe:enum(x/y):x:Direction|masque:enum(centre/simple):centre:Masque [-1,0,1] ou [-1,1]
  *  [ ]  2. roberts                Gradient de Roberts (chap. 5)
@@ -83,16 +83,71 @@
 
 /* --------------------------------------------------------------- vos algorithmes */
 
+/* Conventions communes au lot : images couleur converties en gris, bords
+ * répliqués, masques appliqués en corrélation (x vers la droite, y vers le
+ * bas : Gx = droite - gauche, Gy = bas - haut).                            */
 
+/* ================================================== lecture des paramètres
+ * par_int / par_float du socle reviennent à la valeur par défaut quand la
+ * saisie est illisible ; le cahier des charges demande un message d'erreur.
+ * Chaque fonction renvoie 1 si la valeur est acceptée, 0 sinon.            */
+
+/* Renvoie l'indice du choix dans la liste (terminée par NULL), ou -1 */
+static int lire_choix(const Params *p, const char *nom,
+                      const char *const *choix) {
+    const char *t = par_str(p, nom, "");
+    if (!*t) return 0;                        /* défaut = premier de la liste */
+    for (int i = 0; choix[i]; i++)
+        if (!strcmp(t, choix[i])) return i;
+    erreur("%s : valeur « %s » non reconnue", nom, t);
+    return -1;
+}
+
+static int memoire_insuffisante(void) {
+    erreur("mémoire insuffisante");
+    return 1;
+}
+
+/* -------------------------------------------------------------- 1. derivee
+ * Dérivée première discrète, sortie |valeur| :
+ *   centre : [-1,0,1]  f'(x) = f(x+1) - f(x-1)
+ *   simple : [-1,1]    f'(x) = f(x+1) - f(x)                               */
+static int a_derivee(const Image *in, const Params *p, Sorties *s) {
+    static const char *const AXES[] = {"x", "y", NULL};
+    static const char *const MASQUES[] = {"centre", "simple", NULL};
+    int axe = lire_choix(p, "axe", AXES);
+    if (axe < 0) return 1;
+    int masque = lire_choix(p, "masque", MASQUES);
+    if (masque < 0) return 1;
+
+    Plan *src = plan_depuis_gris(in);
+    Plan *d = src ? plan_new(src->w, src->h) : NULL;
+    Image *r = NULL;
+    if (d) {
+        int dx = axe == 0, dy = axe == 1;
+        int recul = masque == 0;              /* 1 : f(x-1), 0 : f(x) */
+        for (int y = 0; y < src->h; y++)
+            for (int x = 0; x < src->w; x++)
+                PL(d, x, y) =
+                    plan_at(src, x + dx, y + dy, BORD_REPLIQUE)
+                  - plan_at(src, x - dx * recul, y - dy * recul, BORD_REPLIQUE);
+        r = plan_vers_image_abs(d);
+    }
+    plan_free(src);
+    plan_free(d);
+    if (!r) return memoire_insuffisante();
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
 
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
  * ------------------------------------------------------------------------- */
 static const Algo ALGOS[] = {
-//  {"derivee", "Dérivée discrète 1D", 5,
-//   "axe:enum(x/y):x:Direction|masque:enum(centre/simple):centre:Masque [-1,0,1] ou [-1,1]",
-//   "Valeur absolue de la dérivée selon x ou y.", a_derivee},
+    {"derivee", "Dérivée discrète 1D", 5,
+     "axe:enum(x/y):x:Direction|masque:enum(centre/simple):centre:Masque [-1,0,1] ou [-1,1]",
+     "Valeur absolue de la dérivée selon x ou y.", a_derivee},
 //  {"roberts", "Gradient de Roberts", 5,
 //   "",
 //   "2 masques 2x2 (très sensible au bruit).", a_roberts},
