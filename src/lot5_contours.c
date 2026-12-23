@@ -44,7 +44,7 @@
  *  [x]  7. seuil_gradient         Seuillage du gradient (chap. 5)
  *          Contour si |G| > seuil.
  *          paramètres : operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil
- *  [ ]  8. canny                  Détecteur de Canny (chap. 5)
+ *  [x]  8. canny                  Détecteur de Canny (chap. 5)
  *          Lissage, gradient, non-maxima, hystérésis : contours fins.
  *          paramètres : sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut
  *  [ ]  9. laplacien              Laplacien (chap. 5)
@@ -88,6 +88,10 @@
  * répliqués, masques appliqués en corrélation (x vers la droite, y vers le
  * bas : Gx = droite - gauche, Gy = bas - haut).                            */
 
+/* Tolérance des comparaisons entre réels (bruit d'arrondi des convolutions) */
+#define EPS 1e-9
+#define SIGMA_MAX 50.0
+
 /* ================================================== lecture des paramètres
  * par_int / par_float du socle reviennent à la valeur par défaut quand la
  * saisie est illisible ; le cahier des charges demande un message d'erreur.
@@ -111,6 +115,35 @@ static int lire_entier(const Params *p, const char *nom, int def,
         return 0;
     }
     *v = (int)x;
+    return 1;
+}
+
+/* Réel dans ]mini, maxi] (ou [mini, maxi] si mini_inclus) ; accepte « 1,5 »
+ * comme « 1.5 » */
+static int lire_reel(const Params *p, const char *nom, double def,
+                     double mini, int mini_inclus, double maxi, double *v) {
+    const char *t = par_str(p, nom, "");
+    double x = def;
+    if (*t) {
+        char tmp[64], *fin;
+        if (strlen(t) >= sizeof tmp) {
+            erreur("%s : valeur trop longue", nom);
+            return 0;
+        }
+        strcpy(tmp, t);
+        for (char *c = tmp; *c; c++) if (*c == ',') *c = '.';
+        x = strtod(tmp, &fin);
+        if (fin == tmp || *fin) {
+            erreur("%s : nombre attendu (reçu « %s »)", nom, t);
+            return 0;
+        }
+    }
+    if (!isfinite(x) || x < mini || (x == mini && !mini_inclus) || x > maxi) {
+        erreur("%s doit être %s %g et <= %g",
+               nom, mini_inclus ? ">=" : ">", mini, maxi);
+        return 0;
+    }
+    *v = x;
     return 1;
 }
 
@@ -312,6 +345,110 @@ static int a_seuil_gradient(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+/* ================================================ suppression des non-maxima
+ * Un pixel n'est conservé que si sa norme est maximale dans la direction du
+ * gradient (arrondie à 0, 45, 90 ou 135 degrés). Les égalités sont départagées
+ * (« > » d'un côté, « >= » de l'autre) pour obtenir des contours de 1 pixel.
+ * Renvoie un plan contenant la norme des maxima et 0 ailleurs.              */
+static Plan *non_maxima(const Plan *gx, const Plan *gy, const Plan *norme) {
+    Plan *r = plan_new(norme->w, norme->h);
+    if (!r) return NULL;
+    const double t = tan(M_PI / 8);           /* limite à 22,5 degrés */
+    for (int y = 0; y < r->h; y++)
+        for (int x = 0; x < r->w; x++) {
+            double m = PL(norme, x, y);
+            if (m <= EPS) continue;
+            double a = PL(gx, x, y), b = PL(gy, x, y);
+            int dx, dy;
+            if (fabs(b) <= t * fabs(a))      { dx = 1; dy = 0; }   /*   0° */
+            else if (fabs(a) <= t * fabs(b)) { dx = 0; dy = 1; }   /*  90° */
+            else if (a * b > 0)              { dx = 1; dy = 1; }   /*  45° */
+            else                             { dx = -1; dy = 1; }  /* 135° */
+            double avant = plan_at(norme, x - dx, y - dy, BORD_ZERO);
+            double apres = plan_at(norme, x + dx, y + dy, BORD_ZERO);
+            if (m > avant + EPS && m >= apres - EPS) PL(r, x, y) = m;
+        }
+    return r;
+}
+
+/* Hystérésis : part des pixels >= haut et propage en 8-connexité à travers
+ * les pixels >= bas. Les pixels nuls (non-maxima supprimés) sont ignorés.  */
+static Image *hysteresis(const Plan *m, double bas, double haut) {
+    size_t n = (size_t)m->w * m->h;
+    Image *r = img_new(m->w, m->h, 1);
+    size_t *pile = malloc(n * sizeof *pile);  /* chaque pixel empilé 1 fois */
+    if (!r || !pile) {
+        img_free(r);
+        free(pile);
+        return NULL;
+    }
+    size_t sommet = 0;
+    for (size_t i = 0; i < n; i++)
+        if (m->d[i] > 0 && m->d[i] >= haut - EPS) {
+            r->px[i] = 255;
+            pile[sommet++] = i;
+        }
+    while (sommet) {
+        size_t i = pile[--sommet];
+        int x = (int)(i % (size_t)m->w), y = (int)(i / (size_t)m->w);
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                int u = x + dx, v = y + dy;
+                if (u < 0 || v < 0 || u >= m->w || v >= m->h) continue;
+                size_t j = (size_t)v * m->w + u;
+                if (!r->px[j] && m->d[j] > 0 && m->d[j] >= bas - EPS) {
+                    r->px[j] = 255;
+                    pile[sommet++] = j;
+                }
+            }
+    }
+    free(pile);
+    return r;
+}
+
+/* Lissage gaussien avec la taille 2*ceil(3 sigma) + 1 */
+static Plan *lisser(const Plan *p, double sigma) {
+    return plan_gaussien(p, 2 * (int)ceil(3 * sigma) + 1, sigma);
+}
+
+/* ---------------------------------------------------------------- 8. canny
+ * (1) lissage gaussien ; (2) Sobel ; (3) non-maxima ; (4) hystérésis       */
+static int a_canny(const Image *in, const Params *p, Sorties *s) {
+    double sigma;
+    int bas, haut;
+    if (!lire_reel(p, "sigma", 1.4, 0, 0, SIGMA_MAX, &sigma)) return 1;
+    if (!lire_entier(p, "seuil_bas", 30, 0, 100000, &bas)) return 1;
+    if (!lire_entier(p, "seuil_haut", 80, 0, 100000, &haut)) return 1;
+    if (bas > haut) {
+        erreur("seuil_bas (%d) doit être <= seuil_haut (%d)", bas, haut);
+        return 1;
+    }
+
+    Plan *src = plan_depuis_gris(in);
+    Plan *lisse = src ? lisser(src, sigma) : NULL;
+    Plan *gx = NULL, *gy = NULL, *n = NULL, *fin = NULL;
+    Image *r = NULL, *vn = NULL;
+    if (lisse && gradient_complet(lisse, OP_SOBEL, &gx, &gy, &n)) {
+        fin = non_maxima(gx, gy, n);
+        if (fin) r = hysteresis(fin, bas, haut);
+        vn = plan_vers_image(n);
+    }
+    plan_free(src);
+    plan_free(lisse);
+    plan_free(gx);
+    plan_free(gy);
+    plan_free(n);
+    plan_free(fin);
+    if (!r || !vn) {
+        img_free(r);
+        img_free(vn);
+        return memoire_insuffisante();
+    }
+    sortie_ajouter(s, "resultat", r);
+    sortie_ajouter(s, "norme_gradient", vn);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -338,9 +475,9 @@ static const Algo ALGOS[] = {
     {"seuil_gradient", "Seuillage du gradient", 5,
      "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur|seuil:int:60:Seuil",
      "Contour si |G| > seuil.", a_seuil_gradient},
-//  {"canny", "Détecteur de Canny", 5,
-//   "sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut",
-//   "Lissage, gradient, non-maxima, hystérésis : contours fins.", a_canny},
+    {"canny", "Détecteur de Canny", 5,
+     "sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut",
+     "Lissage, gradient, non-maxima, hystérésis : contours fins.", a_canny},
 //  {"laplacien", "Laplacien", 5,
 //   "masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage",
 //   "Dérivée seconde (décalée de +128).", a_laplacien},
