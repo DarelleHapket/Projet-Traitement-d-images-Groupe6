@@ -47,7 +47,7 @@
  *  [x]  8. canny                  Détecteur de Canny (chap. 5)
  *          Lissage, gradient, non-maxima, hystérésis : contours fins.
  *          paramètres : sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut
- *  [ ]  9. laplacien              Laplacien (chap. 5)
+ *  [x]  9. laplacien              Laplacien (chap. 5)
  *          Dérivée seconde (décalée de +128).
  *          paramètres : masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage
  *  [ ] 10. passage_zero           Passages par zéro du Laplacien (chap. 5)
@@ -449,6 +449,36 @@ static int a_canny(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+/* ================================================================ Laplacien
+ * 4 voisins [[0,1,0],[1,-4,1],[0,1,0]] ; 8 voisins [[1,1,1],[1,-8,1],[1,1,1]] */
+static Plan *plan_laplacien(const Plan *p, int voisins) {
+    static const double k4[9] = {0, 1, 0, 1, -4, 1, 0, 1, 0};
+    static const double k8[9] = {1, 1, 1, 1, -8, 1, 1, 1, 1};
+    return plan_convoluer(p, voisins == 8 ? k8 : k4, 3, 3, BORD_REPLIQUE);
+}
+
+static const char *const MASQUES_LAPLACIEN[] = {"4", "8", NULL};
+
+/* ------------------------------------------------------------ 9. laplacien
+ * Dérivée seconde, affichée décalée de +128 ou en valeur absolue           */
+static int a_laplacien(const Image *in, const Params *p, Sorties *s) {
+    static const char *const AFFICHAGES[] = {"decale", "absolu", NULL};
+    int masque = lire_choix(p, "masque", MASQUES_LAPLACIEN);
+    if (masque < 0) return 1;
+    int affichage = lire_choix(p, "affichage", AFFICHAGES);
+    if (affichage < 0) return 1;
+
+    Plan *src = plan_depuis_gris(in);
+    Plan *l = src ? plan_laplacien(src, masque ? 8 : 4) : NULL;
+    Image *r = NULL;
+    if (l) r = affichage ? plan_vers_image_abs(l) : plan_vers_image_decal(l);
+    plan_free(src);
+    plan_free(l);
+    if (!r) return memoire_insuffisante();
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -478,9 +508,9 @@ static const Algo ALGOS[] = {
     {"canny", "Détecteur de Canny", 5,
      "sigma:float:1.4:Sigma du lissage|seuil_bas:int:30:Seuil bas|seuil_haut:int:80:Seuil haut",
      "Lissage, gradient, non-maxima, hystérésis : contours fins.", a_canny},
-//  {"laplacien", "Laplacien", 5,
-//   "masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage",
-//   "Dérivée seconde (décalée de +128).", a_laplacien},
+    {"laplacien", "Laplacien", 5,
+     "masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage",
+     "Dérivée seconde (décalée de +128).", a_laplacien},
 //  {"passage_zero", "Passages par zéro du Laplacien", 5,
 //   "masque:enum(4/8):4:Masque|seuil:int:20:Seuil d'amplitude",
 //   "Contours = changements de signe.", a_passage_zero},
