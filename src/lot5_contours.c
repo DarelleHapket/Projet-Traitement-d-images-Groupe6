@@ -50,10 +50,10 @@
  *  [x]  9. laplacien              Laplacien (chap. 5)
  *          Dérivée seconde (décalée de +128).
  *          paramètres : masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage
- *  [ ] 10. passage_zero           Passages par zéro du Laplacien (chap. 5)
+ *  [x] 10. passage_zero           Passages par zéro du Laplacien (chap. 5)
  *          Contours = changements de signe.
  *          paramètres : masque:enum(4/8):4:Masque|seuil:int:20:Seuil d'amplitude
- *  [ ] 11. log                    Laplacien de gaussienne (LoG / Marr-Hildreth) (chap. 5)
+ *  [x] 11. log                    Laplacien de gaussienne (LoG / Marr-Hildreth) (chap. 5)
  *          Lissage puis Laplacien puis passages par zéro.
  *          paramètres : sigma:float:2.0:Sigma|seuil:float:2:Seuil d'amplitude
  *  [ ] 12. hough_droites          Transformée de Hough : droites (chap. 5)
@@ -457,6 +457,30 @@ static Plan *plan_laplacien(const Plan *p, int voisins) {
     return plan_convoluer(p, voisins == 8 ? k8 : k4, 3, 3, BORD_REPLIQUE);
 }
 
+/* Passages par zéro : le pixel (valeur u) est un contour si un voisin (droite,
+ * bas ou diagonales vers le bas, valeur v) est de signe opposé et
+ * |v - u| > seuil.                                                          */
+static Image *passages_zero(const Plan *l, double seuil) {
+    static const int DX[4] = {1, 0, 1, -1}, DY[4] = {0, 1, 1, 1};
+    Image *r = img_new(l->w, l->h, 1);
+    if (!r) return NULL;
+    for (int y = 0; y < l->h; y++)
+        for (int x = 0; x < l->w; x++) {
+            double u = PL(l, x, y);
+            for (int k = 0; k < 4; k++) {
+                int i = x + DX[k], j = y + DY[k];
+                if (i < 0 || i >= l->w || j >= l->h) continue;
+                double v = PL(l, i, j);
+                int opposes = (u > EPS && v < -EPS) || (u < -EPS && v > EPS);
+                if (opposes && fabs(v - u) > seuil) {
+                    PIX(r, x, y, 0) = 255;
+                    break;
+                }
+            }
+        }
+    return r;
+}
+
 static const char *const MASQUES_LAPLACIEN[] = {"4", "8", NULL};
 
 /* ------------------------------------------------------------ 9. laplacien
@@ -476,6 +500,48 @@ static int a_laplacien(const Image *in, const Params *p, Sorties *s) {
     plan_free(l);
     if (!r) return memoire_insuffisante();
     sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+/* -------------------------------------------------------- 10. passage_zero */
+static int a_passage_zero(const Image *in, const Params *p, Sorties *s) {
+    int masque = lire_choix(p, "masque", MASQUES_LAPLACIEN);
+    if (masque < 0) return 1;
+    int seuil;
+    if (!lire_entier(p, "seuil", 20, 0, 100000, &seuil)) return 1;
+
+    Plan *src = plan_depuis_gris(in);
+    Plan *l = src ? plan_laplacien(src, masque ? 8 : 4) : NULL;
+    Image *r = l ? passages_zero(l, seuil) : NULL;
+    plan_free(src);
+    plan_free(l);
+    if (!r) return memoire_insuffisante();
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+/* ----------------------------------------------------------------- 11. log
+ * Marr-Hildreth : lissage gaussien, Laplacien 4 voisins, passages par zéro */
+static int a_log(const Image *in, const Params *p, Sorties *s) {
+    double sigma, seuil;
+    if (!lire_reel(p, "sigma", 2.0, 0, 0, SIGMA_MAX, &sigma)) return 1;
+    if (!lire_reel(p, "seuil", 2.0, 0, 1, 100000, &seuil)) return 1;
+
+    Plan *src = plan_depuis_gris(in);
+    Plan *lisse = src ? lisser(src, sigma) : NULL;
+    Plan *l = lisse ? plan_laplacien(lisse, 4) : NULL;
+    Image *r = l ? passages_zero(l, seuil) : NULL;
+    Image *vl = l ? plan_vers_image_decal(l) : NULL;
+    plan_free(src);
+    plan_free(lisse);
+    plan_free(l);
+    if (!r || !vl) {
+        img_free(r);
+        img_free(vl);
+        return memoire_insuffisante();
+    }
+    sortie_ajouter(s, "resultat", r);
+    sortie_ajouter(s, "laplacien_gaussienne", vl);
     return 0;
 }
 
@@ -511,12 +577,12 @@ static const Algo ALGOS[] = {
     {"laplacien", "Laplacien", 5,
      "masque:enum(4/8):4:Masque 4 ou 8 voisins|affichage:enum(decale/absolu):decale:Affichage",
      "Dérivée seconde (décalée de +128).", a_laplacien},
-//  {"passage_zero", "Passages par zéro du Laplacien", 5,
-//   "masque:enum(4/8):4:Masque|seuil:int:20:Seuil d'amplitude",
-//   "Contours = changements de signe.", a_passage_zero},
-//  {"log", "Laplacien de gaussienne (LoG / Marr-Hildreth)", 5,
-//   "sigma:float:2.0:Sigma|seuil:float:2:Seuil d'amplitude",
-//   "Lissage puis Laplacien puis passages par zéro.", a_log},
+    {"passage_zero", "Passages par zéro du Laplacien", 5,
+     "masque:enum(4/8):4:Masque|seuil:int:20:Seuil d'amplitude",
+     "Contours = changements de signe.", a_passage_zero},
+    {"log", "Laplacien de gaussienne (LoG / Marr-Hildreth)", 5,
+     "sigma:float:2.0:Sigma|seuil:float:2:Seuil d'amplitude",
+     "Lissage puis Laplacien puis passages par zéro.", a_log},
 //  {"hough_droites", "Transformée de Hough : droites", 5,
 //   "votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
 //   "Accumulateur (rho, theta), droites dessinées en rouge.", a_hough_droites},
