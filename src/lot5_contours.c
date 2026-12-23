@@ -59,7 +59,7 @@
  *  [x] 12. hough_droites          Transformée de Hough : droites (chap. 5)
  *          Accumulateur (rho, theta), droites dessinées en rouge.
  *          paramètres : votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)
- *  [ ] 13. hough_cercles          Transformée de Hough : cercles (chap. 5)
+ *  [x] 13. hough_cercles          Transformée de Hough : cercles (chap. 5)
  *          Accumulateur (a, b, r), cercles dessinés en rouge.
  *          paramètres : rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)
  *  [ ] 14. fermeture_contours     Fermeture des contours (meilleur chemin) (chap. 7)
@@ -713,6 +713,182 @@ fin:
     return rc;
 }
 
+/* ------------------------------------------------------- 13. hough_cercles
+ * (x - a)² + (y - b)² = r². Chaque point de contour vote pour les centres
+ * (a, b) situés à la distance r de lui. Couverture = votes / nombre de pixels
+ * du cercle de rayon r. L'accumulateur 3D est calculé tranche par tranche
+ * (un plan (a, b) par rayon) : seules les cases >= taux_votes sont gardées.
+ * Les centres sont cherchés à l'intérieur de l'image.                       */
+typedef struct {
+    int a, b, r, votes;
+    double taux;
+    int pris;                               /* déjà rattaché à un cercle */
+} Cercle;
+
+static int comparer_points(const void *u, const void *v) {
+    const Point *p = u, *q = v;
+    if (p->y != q->y) return p->y - q->y;
+    return p->x - q->x;
+}
+
+/* Pixels (sans doublon) du cercle de rayon r centré en (0,0), tracé par
+ * l'algorithme du point milieu. NULL si mémoire insuffisante.              */
+static Point *pixels_cercle(int r, size_t *nb) {
+    Point *t = malloc(((size_t)r + 1) * 8 * sizeof *t);
+    if (!t) return NULL;
+    size_t n = 0;
+    int x = r, y = 0, err = 1 - r;
+    while (x >= y) {
+        const Point oct[8] = {{x, y}, {y, x}, {-y, x}, {-x, y},
+                              {-x, -y}, {-y, -x}, {y, -x}, {x, -y}};
+        for (int k = 0; k < 8; k++) t[n++] = oct[k];
+        y++;
+        if (err < 0) {
+            err += 2 * y + 1;
+        } else {
+            x--;
+            err += 2 * (y - x) + 1;
+        }
+    }
+    qsort(t, n, sizeof *t, comparer_points);
+    size_t u = 1;
+    for (size_t i = 1; i < n; i++)
+        if (comparer_points(&t[i], &t[u - 1])) t[u++] = t[i];
+    *nb = u;
+    return t;
+}
+
+/* Tri : meilleure couverture d'abord, puis ordre fixe (résultat reproductible) */
+static int comparer_cercles(const void *u, const void *v) {
+    const Cercle *p = u, *q = v;
+    if (p->taux != q->taux) return p->taux < q->taux ? 1 : -1;
+    if (p->votes != q->votes) return q->votes - p->votes;
+    if (p->r != q->r) return p->r - q->r;
+    if (p->b != q->b) return p->b - q->b;
+    return p->a - q->a;
+}
+
+/* Deux candidats décrivent-ils le même cercle ? */
+static int meme_cercle(const Cercle *c, int a, int b, int r) {
+    double d0 = r / 5.0 > 5 ? r / 5.0 : 5;
+    return hypot(c->a - a, c->b - b) <= d0 && abs(c->r - r) <= d0;
+}
+
+static void tracer_cercle(Image *im, int a, int b, int r) {
+    size_t n;
+    Point *t = pixels_cercle(r, &n);
+    if (!t) return;
+    for (size_t i = 0; i < n; i++) point_rouge(im, a + t[i].x, b + t[i].y);
+    free(t);
+}
+
+/* Ajoute à la liste les centres de rayon r dont la couverture atteint taux.
+ * acc est un tableau de travail w x h. Renvoie 0 si mémoire insuffisante.  */
+static int voter_rayon(int r, const Point *pts, size_t nb, int w, int h,
+                       int *acc, double taux, Cercle **liste,
+                       size_t *n, size_t *cap) {
+    size_t np;
+    Point *cercle = pixels_cercle(r, &np);
+    if (!cercle) return 0;
+    memset(acc, 0, (size_t)w * h * sizeof *acc);
+    for (size_t i = 0; i < nb; i++)
+        for (size_t k = 0; k < np; k++) {
+            int a = pts[i].x - cercle[k].x, b = pts[i].y - cercle[k].y;
+            if (a >= 0 && b >= 0 && a < w && b < h) acc[(size_t)b * w + a]++;
+        }
+    free(cercle);
+
+    for (int b = 0; b < h; b++)
+        for (int a = 0; a < w; a++) {
+            int v = acc[(size_t)b * w + a];
+            double t = (double)v / np;
+            if (v == 0 || t < taux - EPS) continue;
+            if (*n == *cap) {
+                size_t nc = *cap ? 2 * *cap : 256;
+                Cercle *nl = realloc(*liste, nc * sizeof *nl);
+                if (!nl) return 0;
+                *liste = nl;
+                *cap = nc;
+            }
+            (*liste)[(*n)++] = (Cercle){a, b, r, v, t, 0};
+        }
+    return 1;
+}
+
+static int a_hough_cercles(const Image *in, const Params *p, Sorties *s) {
+    int rmin, rmax, max_cercles, seuil;
+    double taux;
+    if (!lire_entier(p, "rmin", 10, 1, 10000, &rmin)) return 1;
+    if (!lire_entier(p, "rmax", 40, 1, 10000, &rmax)) return 1;
+    if (!lire_reel(p, "taux_votes", 0.4, 0, 0, 1, &taux)) return 1;
+    if (!lire_entier(p, "max_cercles", 5, 1, 1000, &max_cercles)) return 1;
+    if (!lire_entier(p, "seuil_contour", 100, 1, 100000, &seuil)) return 1;
+    if (rmin > rmax) {
+        erreur("rmin (%d) doit être <= rmax (%d)", rmin, rmax);
+        return 1;
+    }
+    /* au-delà de la diagonale, aucun centre de l'image ne peut convenir */
+    int diag = (int)ceil(hypot(in->w, in->h));
+    if (rmax > diag) rmax = diag;
+
+    Image *contours = carte_contours(in, seuil);
+    size_t nb = 0, n = 0, cap = 0;
+    Point *pts = contours ? points_contour(contours, &nb) : NULL;
+    int *acc = malloc((size_t)in->w * in->h * sizeof *acc);
+    Image *dessin = en_couleur(in);
+    Cercle *liste = NULL;
+    int rc = 1, trouves = 0;
+
+    if (!contours || !pts || !acc || !dessin) {
+        memoire_insuffisante();
+        goto fin;
+    }
+    for (int r = rmin; r <= rmax && nb; r++)
+        if (!voter_rayon(r, pts, nb, in->w, in->h, acc, taux,
+                         &liste, &n, &cap)) {
+            memoire_insuffisante();
+            goto fin;
+        }
+    if (n) qsort(liste, n, sizeof *liste, comparer_cercles);
+
+    for (size_t i = 0; i < n && trouves < max_cercles; i++) {
+        if (liste[i].pris) continue;
+        const Cercle pic = liste[i];
+        /* Un contour épais donne plusieurs candidats presque ex aequo :
+         * on prend leur barycentre pour estimer le centre et le rayon. */
+        double sa = 0, sb = 0, sr = 0;
+        int k = 0;
+        for (size_t j = i; j < n && liste[j].taux >= pic.taux - 0.02; j++)
+            if (!liste[j].pris && meme_cercle(&liste[j], pic.a, pic.b, pic.r)) {
+                sa += liste[j].a;
+                sb += liste[j].b;
+                sr += liste[j].r;
+                k++;
+            }
+        int a = (int)lround(sa / k), b = (int)lround(sb / k);
+        int r = (int)lround(sr / k);
+        for (size_t j = i; j < n; j++)
+            if (meme_cercle(&liste[j], a, b, r) ||
+                meme_cercle(&liste[j], pic.a, pic.b, pic.r))
+                liste[j].pris = 1;
+        printf("  Cercle %d : centre (%d, %d), rayon %d, couverture %.0f %%\n",
+               trouves + 1, a, b, r, 100 * pic.taux);
+        tracer_cercle(dessin, a, b, r);
+        trouves++;
+    }
+    printf("  %d cercle(s) détecté(s)\n", trouves);
+    sortie_ajouter(s, "cercles", dessin);
+    dessin = NULL;
+    rc = 0;
+fin:
+    img_free(contours);
+    img_free(dessin);
+    free(pts);
+    free(acc);
+    free(liste);
+    return rc;
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -754,9 +930,9 @@ static const Algo ALGOS[] = {
     {"hough_droites", "Transformée de Hough : droites", 5,
      "votes_min:int:50:Votes minimum|max_droites:int:10:Nombre max de droites|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
      "Accumulateur (rho, theta), droites dessinées en rouge.", a_hough_droites},
-//  {"hough_cercles", "Transformée de Hough : cercles", 5,
-//   "rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
-//   "Accumulateur (a, b, r), cercles dessinés en rouge.", a_hough_cercles},
+    {"hough_cercles", "Transformée de Hough : cercles", 5,
+     "rmin:int:10:Rayon min|rmax:int:40:Rayon max|taux_votes:float:0.4:Part du cercle minimum (0-1)|max_cercles:int:5:Nombre max de cercles|seuil_contour:int:100:Seuil Sobel (si image non binaire)",
+     "Accumulateur (a, b, r), cercles dessinés en rouge.", a_hough_cercles},
 //  {"fermeture_contours", "Fermeture des contours (meilleur chemin)", 7,
 //   "seuil:int:80:Seuil du gradient|longueur_max:int:15:Longueur max du chemin",
 //   "Prolonge les extrémités en suivant le gradient maximum.", a_fermeture_contours},
