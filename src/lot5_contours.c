@@ -31,7 +31,7 @@
  *  [x]  3. prewitt                Gradient de Prewitt (chap. 5)
  *          Moyenneur + dérivée.
  *          paramètres : aucun
- *  [ ]  4. sobel                  Gradient de Sobel (chap. 5)
+ *  [x]  4. sobel                  Gradient de Sobel (chap. 5)
  *          Lissage gaussien + dérivée (référence du cours).
  *          paramètres : aucun
  *  [ ]  5. isotrope               Gradient isotrope (chap. 5)
@@ -222,6 +222,11 @@ static int a_prewitt(const Image *in, const Params *p, Sorties *s) {
     return sortie_norme(in, s, OP_PREWITT);
 }
 
+static int a_sobel(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    return sortie_norme(in, s, OP_SOBEL);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -236,9 +241,9 @@ static const Algo ALGOS[] = {
     {"prewitt", "Gradient de Prewitt", 5,
      "",
      "Moyenneur + dérivée.", a_prewitt},
-//  {"sobel", "Gradient de Sobel", 5,
-//   "",
-//   "Lissage gaussien + dérivée (référence du cours).", a_sobel},
+    {"sobel", "Gradient de Sobel", 5,
+     "",
+     "Lissage gaussien + dérivée (référence du cours).", a_sobel},
 //  {"isotrope", "Gradient isotrope", 5,
 //   "",
 //   "Coefficients racine de 2 au centre.", a_isotrope},
