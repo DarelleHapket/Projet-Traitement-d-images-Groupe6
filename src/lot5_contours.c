@@ -34,7 +34,7 @@
  *  [x]  4. sobel                  Gradient de Sobel (chap. 5)
  *          Lissage gaussien + dérivée (référence du cours).
  *          paramètres : aucun
- *  [ ]  5. isotrope               Gradient isotrope (chap. 5)
+ *  [x]  5. isotrope               Gradient isotrope (chap. 5)
  *          Coefficients racine de 2 au centre.
  *          paramètres : aucun
  *  [ ]  6. gradient               Gradient complet (Gx, Gy, norme, direction) (chap. 5)
@@ -227,6 +227,11 @@ static int a_sobel(const Image *in, const Params *p, Sorties *s) {
     return sortie_norme(in, s, OP_SOBEL);
 }
 
+static int a_isotrope(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    return sortie_norme(in, s, OP_ISOTROPE);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -244,9 +249,9 @@ static const Algo ALGOS[] = {
     {"sobel", "Gradient de Sobel", 5,
      "",
      "Lissage gaussien + dérivée (référence du cours).", a_sobel},
-//  {"isotrope", "Gradient isotrope", 5,
-//   "",
-//   "Coefficients racine de 2 au centre.", a_isotrope},
+    {"isotrope", "Gradient isotrope", 5,
+     "",
+     "Coefficients racine de 2 au centre.", a_isotrope},
 //  {"gradient", "Gradient complet (Gx, Gy, norme, direction)", 5,
 //   "operateur:enum(sobel/prewitt/roberts/isotrope):sobel:Opérateur",
 //   "Toutes les composantes du gradient.", a_gradient},
