@@ -25,7 +25,7 @@
  *  [x]  1. derivee                Dérivée discrète 1D (chap. 5)
  *          Valeur absolue de la dérivée selon x ou y.
  *          paramètres : axe:enum(x/y):x:Direction|masque:enum(centre/simple):centre:Masque [-1,0,1] ou [-1,1]
- *  [ ]  2. roberts                Gradient de Roberts (chap. 5)
+ *  [x]  2. roberts                Gradient de Roberts (chap. 5)
  *          2 masques 2x2 (très sensible au bruit).
  *          paramètres : aucun
  *  [ ]  3. prewitt                Gradient de Prewitt (chap. 5)
@@ -108,6 +108,76 @@ static int memoire_insuffisante(void) {
     return 1;
 }
 
+/* ================================================================= gradient */
+
+enum { OP_SOBEL, OP_PREWITT, OP_ROBERTS, OP_ISOTROPE };
+/* Calcule Gx et Gy avec l'opérateur choisi. Renvoie 1 si succès ; en cas
+ * d'échec, *gx et *gy valent NULL.
+ *   Sobel / Prewitt / isotrope : Gx = [[-1,0,1],[-c,0,c],[-1,0,1]] avec
+ *     c = 2, 1 ou racine(2), et Gy = transposée de Gx.
+ *   Roberts : Gx = [[1,0],[0,-1]], Gy = [[0,1],[-1,0]] (ancrés en haut à gauche) */
+static int gradient_xy(const Plan *p, int op, Plan **gx, Plan **gy) {
+    if (op == OP_ROBERTS) {
+        *gx = plan_new(p->w, p->h);
+        *gy = plan_new(p->w, p->h);
+        if (*gx && *gy)
+            for (int y = 0; y < p->h; y++)
+                for (int x = 0; x < p->w; x++) {
+                    PL(*gx, x, y) = PL(p, x, y)
+                                  - plan_at(p, x + 1, y + 1, BORD_REPLIQUE);
+                    PL(*gy, x, y) = plan_at(p, x + 1, y, BORD_REPLIQUE)
+                                  - plan_at(p, x, y + 1, BORD_REPLIQUE);
+                }
+    } else {
+        double c = op == OP_SOBEL ? 2.0 : op == OP_PREWITT ? 1.0 : sqrt(2.0);
+        const double kx[9] = {-1, 0, 1, -c, 0, c, -1, 0, 1};
+        const double ky[9] = {-1, -c, -1, 0, 0, 0, 1, c, 1};
+        *gx = plan_convoluer(p, kx, 3, 3, BORD_REPLIQUE);
+        *gy = plan_convoluer(p, ky, 3, 3, BORD_REPLIQUE);
+    }
+    if (*gx && *gy) return 1;
+    plan_free(*gx);
+    plan_free(*gy);
+    *gx = *gy = NULL;
+    return 0;
+}
+
+/* |G| = racine(Gx² + Gy²) */
+static Plan *norme_gradient(const Plan *gx, const Plan *gy) {
+    Plan *n = plan_new(gx->w, gx->h);
+    if (!n) return NULL;
+    for (size_t i = 0; i < (size_t)n->w * n->h; i++)
+        n->d[i] = hypot(gx->d[i], gy->d[i]);
+    return n;
+}
+
+/* Gx, Gy et norme d'un plan. Renvoie 1 si succès (sinon tout vaut NULL) */
+static int gradient_complet(const Plan *p, int op,
+                            Plan **gx, Plan **gy, Plan **norme) {
+    *norme = NULL;
+    if (!gradient_xy(p, op, gx, gy)) return 0;
+    *norme = norme_gradient(*gx, *gy);
+    if (*norme) return 1;
+    plan_free(*gx);
+    plan_free(*gy);
+    *gx = *gy = NULL;
+    return 0;
+}
+
+/* Sortie « norme bornée à 255 » commune à roberts, prewitt, sobel, isotrope */
+static int sortie_norme(const Image *in, Sorties *s, int op) {
+    Plan *p = plan_depuis_gris(in), *gx = NULL, *gy = NULL, *n = NULL;
+    Image *r = NULL;
+    if (p && gradient_complet(p, op, &gx, &gy, &n)) r = plan_vers_image(n);
+    plan_free(p);
+    plan_free(gx);
+    plan_free(gy);
+    plan_free(n);
+    if (!r) return memoire_insuffisante();
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
 /* -------------------------------------------------------------- 1. derivee
  * Dérivée première discrète, sortie |valeur| :
  *   centre : [-1,0,1]  f'(x) = f(x+1) - f(x-1)
@@ -140,6 +210,13 @@ static int a_derivee(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+/* ------------------------------------------- 2 à 5. roberts, prewitt, sobel,
+ * isotrope : norme du gradient, voir gradient_xy() pour les masques        */
+static int a_roberts(const Image *in, const Params *p, Sorties *s) {
+    (void)p;
+    return sortie_norme(in, s, OP_ROBERTS);
+}
+
 /* ------------------------------------------------------------- registre
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
@@ -148,9 +225,9 @@ static const Algo ALGOS[] = {
     {"derivee", "Dérivée discrète 1D", 5,
      "axe:enum(x/y):x:Direction|masque:enum(centre/simple):centre:Masque [-1,0,1] ou [-1,1]",
      "Valeur absolue de la dérivée selon x ou y.", a_derivee},
-//  {"roberts", "Gradient de Roberts", 5,
-//   "",
-//   "2 masques 2x2 (très sensible au bruit).", a_roberts},
+    {"roberts", "Gradient de Roberts", 5,
+     "",
+     "2 masques 2x2 (très sensible au bruit).", a_roberts},
 //  {"prewitt", "Gradient de Prewitt", 5,
 //   "",
 //   "Moyenneur + dérivée.", a_prewitt},
