@@ -221,6 +221,7 @@ static int a_soustraction(const Image *in, const Params *p, Sorties *s) {
 }
 
 
+
 /* ============================================================
  * 7. MULTIPLICATION : multiplication d'une image par un ratio
  * Formule : min(a * ratio, 255)
@@ -250,6 +251,52 @@ static int a_multiplication(const Image *in, const Params *p, Sorties *s) {
     sortie_ajouter(s, "resultat", r);
     return 0;
 }
+
+
+/* ============================================================
+ * 8. MELANGE : fusion de deux images
+ * Formule : alpha * A + (1 - alpha) * B
+ * ============================================================ */
+static int a_melange(const Image *in, const Params *p, Sorties *s) {
+    Image *b = par_image(p, "ref");
+    if (!b) return 1;
+
+    if (in->w != b->w || in->h != b->h || in->c != b->c) {
+        erreur("Les deux images doivent avoir les mêmes dimensions et canaux.");
+        img_free(b);
+        return 1;
+    }
+
+    double alpha = par_float(p, "alpha", 0.5);
+
+    if (alpha < 0.0 || alpha > 1.0) {
+        erreur("Alpha doit être compris entre 0 et 1.");
+        img_free(b);
+        return 1;
+    }
+
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Mémoire insuffisante.");
+        img_free(b);
+        return 1;
+    }
+
+    size_t n = (size_t)in->w * in->h * in->c;
+
+    for (size_t i = 0; i < n; i++) {
+        double valeur = alpha * in->px[i]
+                      + (1.0 - alpha) * b->px[i];
+
+        r->px[i] = clamp8(valeur);
+    }
+
+    img_free(b);
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
 
 
 
@@ -287,6 +334,11 @@ static const Algo ALGOS[] = {
      "ratio:float:1.5:Facteur multiplicateur",
      "Multiplie chaque pixel par le ratio, avec limitation à 255.",
      a_multiplication},
+
+    {"melange", "Mélange de deux images", 2,
+     "ref:image::Seconde image|alpha:float:0.5:Proportion de la première image",
+     "Fusionne deux images selon alpha*A + (1-alpha)*B.",
+     a_melange},
 
     {NULL, NULL, 0, NULL, NULL, NULL}
 };
