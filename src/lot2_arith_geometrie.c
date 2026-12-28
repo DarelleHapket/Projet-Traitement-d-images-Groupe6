@@ -95,7 +95,168 @@
  * Pour activer un algorithme : enlevez les "//" de ses lignes (une fois sa
  * fonction écrite). Ne touchez pas à la dernière ligne {NULL, ...}.
  * ------------------------------------------------------------------------- */
+
+
+/* ============================================================
+ * 1. ET LOGIQUE : intersection de deux images
+ * ============================================================ */
+static int a_et(const Image *in, const Params *p, Sorties *s) {
+    Image *b = par_image(p, "ref");
+    if (!b) return 1;
+
+    if (in->w != b->w || in->h != b->h || in->c != b->c) {
+        erreur("Les deux images doivent avoir les mêmes dimensions et canaux.");
+        img_free(b);
+        return 1;
+    }
+
+    int seuil = par_int(p, "seuil", 128);
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Mémoire insuffisante.");
+        img_free(b);
+        return 1;
+    }
+
+    size_t n = (size_t)in->w * in->h * in->c;
+
+    for (size_t i = 0; i < n; i++) {
+        int a_blanc = in->px[i] >= seuil;
+        int b_blanc = b->px[i] >= seuil;
+
+        r->px[i] = (a_blanc && b_blanc) ? 255 : 0;
+    }
+
+    img_free(b);
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+
+/* ============================================================
+ * 2. OU LOGIQUE : union de deux images
+ * ============================================================ */
+static int a_ou(const Image *in, const Params *p, Sorties *s) {
+    Image *b = par_image(p, "ref");
+    if (!b) return 1;
+
+    if (in->w != b->w || in->h != b->h || in->c != b->c) {
+        erreur("Les deux images doivent avoir les mêmes dimensions et canaux.");
+        img_free(b);
+        return 1;
+    }
+
+    int seuil = par_int(p, "seuil", 128);
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Mémoire insuffisante.");
+        img_free(b);
+        return 1;
+    }
+
+    size_t n = (size_t)in->w * in->h * in->c;
+
+    for (size_t i = 0; i < n; i++) {
+        int a_blanc = in->px[i] >= seuil;
+        int b_blanc = b->px[i] >= seuil;
+
+        r->px[i] = (a_blanc || b_blanc) ? 255 : 0;
+    }
+
+    img_free(b);
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+
+/* ============================================================
+ * 3. XOU LOGIQUE : OU exclusif
+ * ============================================================ */
+static int a_xou(const Image *in, const Params *p, Sorties *s) {
+    Image *b = par_image(p, "ref");
+    if (!b) return 1;
+
+    if (in->w != b->w || in->h != b->h || in->c != b->c) {
+        erreur("Les deux images doivent avoir les mêmes dimensions et canaux.");
+        img_free(b);
+        return 1;
+    }
+
+    int seuil = par_int(p, "seuil", 128);
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Mémoire insuffisante.");
+        img_free(b);
+        return 1;
+    }
+
+    size_t n = (size_t)in->w * in->h * in->c;
+
+    for (size_t i = 0; i < n; i++) {
+        int a_blanc = in->px[i] >= seuil;
+        int b_blanc = b->px[i] >= seuil;
+
+        r->px[i] = (a_blanc != b_blanc) ? 255 : 0;
+    }
+
+    img_free(b);
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+
+/* ============================================================
+ * 4. NON LOGIQUE : complément d'une image
+ * ============================================================ */
+static int a_non(const Image *in, const Params *p, Sorties *s) {
+    int seuil = par_int(p, "seuil", 128);
+
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Mémoire insuffisante.");
+        return 1;
+    }
+
+    size_t n = (size_t)in->w * in->h * in->c;
+
+    for (size_t i = 0; i < n; i++) {
+        r->px[i] = (in->px[i] >= seuil) ? 0 : 255;
+    }
+
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+
+ static const Algo ALGOS[] = {
+
+
 static const Algo ALGOS[] = {
+    {"et", "ET logique (intersection)", 2,
+     "ref:image::Seconde image|seuil:int:128:Seuil de binarisation",
+     "Pixel à 1 si 1 dans les deux images.", a_et},
+
+    {"ou", "OU logique (union)", 2,
+     "ref:image::Seconde image|seuil:int:128:Seuil de binarisation",
+     "Pixel à 1 si 1 dans au moins une image.", a_ou},
+
+    {"xou", "OU exclusif", 2,
+     "ref:image::Seconde image|seuil:int:128:Seuil de binarisation",
+     "Pixel à 1 si 1 dans une seule des images.", a_xou},
+
+    {"non", "NON logique (complément)", 2,
+     "seuil:int:128:Seuil de binarisation",
+     "Inverse un masque binaire.", a_non},
+
+    // Les autres algorithmes seront ajoutés après leur implémentation.
+
+    {NULL, NULL, 0, NULL, NULL, NULL}
+};
+ip
 //  {"et", "ET logique (intersection)", 2,
 //   "ref:image::Seconde image|seuil:int:128:Seuil de binarisation",
 //   "Pixel à 1 si 1 dans les deux images.", a_et},
