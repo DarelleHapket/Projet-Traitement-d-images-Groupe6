@@ -222,6 +222,38 @@ static int a_soustraction(const Image *in, const Params *p, Sorties *s) {
 
 
 /* ============================================================
+ * 7. MULTIPLICATION : multiplication d'une image par un ratio
+ * Formule : min(a * ratio, 255)
+ * ============================================================ */
+static int a_multiplication(const Image *in, const Params *p, Sorties *s) {
+    double ratio = par_float(p, "ratio", 1.5);
+
+    if (ratio < 0) {
+        erreur("Le ratio doit être positif ou nul.");
+        return 1;
+    }
+
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Mémoire insuffisante.");
+        return 1;
+    }
+
+    size_t n = (size_t)in->w * in->h * in->c;
+
+    for (size_t i = 0; i < n; i++) {
+        double valeur = in->px[i] * ratio;
+        r->px[i] = clamp8(valeur);
+    }
+
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+
+
+/* ============================================================
  * REGISTRE DES ALGORITHMES
  * ============================================================ */
 static const Algo ALGOS[] = {
@@ -249,6 +281,12 @@ static const Algo ALGOS[] = {
     {"soustraction", "Soustraction de deux images", 2,
      "ref:image::Seconde image|absolu:bool:false:Valeur absolue",
      "max(a - b, 0), ou valeur absolue de la différence.", a_soustraction},
+
+
+    {"multiplication", "Multiplication par un ratio", 2,
+     "ratio:float:1.5:Facteur multiplicateur",
+     "Multiplie chaque pixel par le ratio, avec limitation à 255.",
+     a_multiplication},
 
     {NULL, NULL, 0, NULL, NULL, NULL}
 };
