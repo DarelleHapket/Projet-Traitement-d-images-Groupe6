@@ -175,6 +175,52 @@ static int a_addition(const Image *in, const Params *p, Sorties *s) {
     return 0;
 }
 
+
+/* ============================================================
+ * 6. SOUSTRACTION : soustraction de deux images
+ * Formule normale : max(a - b, 0)
+ * Formule absolue : |a - b|
+ * ============================================================ */
+static int a_soustraction(const Image *in, const Params *p, Sorties *s) {
+    Image *b = par_image(p, "ref");
+    if (!b) return 1;
+
+    if (in->w != b->w || in->h != b->h || in->c != b->c) {
+        erreur("Les deux images doivent avoir les mêmes dimensions et canaux.");
+        img_free(b);
+        return 1;
+    }
+
+    int absolu = par_bool(p, "absolu", 0);
+
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Mémoire insuffisante.");
+        img_free(b);
+        return 1;
+    }
+
+    size_t n = (size_t)in->w * in->h * in->c;
+
+    for (size_t i = 0; i < n; i++) {
+        int difference = (int)in->px[i] - (int)b->px[i];
+
+        if (absolu) {
+            difference = abs(difference);
+        } else if (difference < 0) {
+            difference = 0;
+        }
+
+        r->px[i] = clamp8(difference);
+    }
+
+    img_free(b);
+    sortie_ajouter(s, "resultat", r);
+    return 0;
+}
+
+
 /* ============================================================
  * REGISTRE DES ALGORITHMES
  * ============================================================ */
@@ -199,6 +245,10 @@ static const Algo ALGOS[] = {
     {"addition", "Addition de deux images", 2,
      "ref:image::Seconde image",
      "min(a + b, 255).", a_addition},
+
+    {"soustraction", "Soustraction de deux images", 2,
+     "ref:image::Seconde image|absolu:bool:false:Valeur absolue",
+     "max(a - b, 0), ou valeur absolue de la différence.", a_soustraction},
 
     {NULL, NULL, 0, NULL, NULL, NULL}
 };
