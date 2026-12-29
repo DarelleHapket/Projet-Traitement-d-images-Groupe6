@@ -547,6 +547,110 @@ static int a_zoom_bilineaire(const Image *in, const Params *p, Sorties *s) {
 }
 
 
+/* ============================================================
+ * 12. ZOOM BICUBIQUE : interpolation sur 16 pixels voisins
+ * ============================================================ */
+
+/* Fonction de poids bicubique */
+static double poids_bicubique(double x) {
+    x = fabs(x);
+
+    if (x <= 1.0) {
+        return 1.5 * x * x * x - 2.5 * x * x + 1.0;
+    }
+
+    if (x < 2.0) {
+        return -0.5 * x * x * x + 2.5 * x * x
+               - 4.0 * x + 2.0;
+    }
+
+    return 0.0;
+}
+
+static int a_zoom_bicubique(const Image *in, const Params *p, Sorties *s) {
+    double facteur = par_float(p, "facteur", 2.0);
+
+    if (!isfinite(facteur) || facteur <= 0.0) {
+        erreur("Le facteur de zoom doit etre strictement positif.");
+        return 1;
+    }
+
+    double largeur = in->w * facteur;
+    double hauteur = in->h * facteur;
+
+    if (!isfinite(largeur) || !isfinite(hauteur)
+        || largeur > 2147483647.0 || hauteur > 2147483647.0) {
+        erreur("Dimensions du zoom trop grandes.");
+        return 1;
+    }
+
+    int nw = (int)(largeur + 0.5);
+    int nh = (int)(hauteur + 0.5);
+
+    if (nw < 1) nw = 1;
+    if (nh < 1) nh = 1;
+
+    Image *r = img_new(nw, nh, in->c);
+
+    if (!r) {
+        erreur("Impossible de creer l'image resultat.");
+        return 1;
+    }
+
+    for (int y = 0; y < nh; y++) {
+        for (int x = 0; x < nw; x++) {
+
+            double sx = ((double)x + 0.5) * in->w / nw - 0.5;
+            double sy = ((double)y + 0.5) * in->h / nh - 0.5;
+
+            int ix = (int)floor(sx);
+            int iy = (int)floor(sy);
+
+            for (int c = 0; c < in->c; c++) {
+                double somme = 0.0;
+                double poids_total = 0.0;
+
+                /* Parcourir les 16 pixels voisins */
+                for (int j = -1; j <= 2; j++) {
+                    for (int i = -1; i <= 2; i++) {
+
+                        int px = ix + i;
+                        int py = iy + j;
+
+                        /* Gestion des bords */
+                        if (px < 0) px = 0;
+                        if (py < 0) py = 0;
+                        if (px >= in->w) px = in->w - 1;
+                        if (py >= in->h) py = in->h - 1;
+
+                        double wx = poids_bicubique(sx - (ix + i));
+                        double wy = poids_bicubique(sy - (iy + j));
+                        double poids = wx * wy;
+
+                        size_t index =
+                            ((size_t)py * in->w + px) * in->c + c;
+
+                        somme += in->px[index] * poids;
+                        poids_total += poids;
+                    }
+                }
+
+                double valeur = (poids_total != 0.0)
+                    ? somme / poids_total : 0.0;
+
+                size_t destination =
+                    ((size_t)y * nw + x) * in->c + c;
+
+                r->px[destination] = clamp8(valeur);
+            }
+        }
+    }
+
+    sortie_ajouter(s, "zoom_bicubique", r);
+    return 0;
+}
+
+
 
 
 /* ============================================================
@@ -603,6 +707,11 @@ static const Algo ALGOS[] = {
      "facteur:float:2.0:Facteur de zoom",
      "Agrandit ou reduit une image par interpolation bilineaire.",
      a_zoom_bilineaire},
+
+    {"zoom_bicubique", "Zoom bicubique", 2,
+     "facteur:float:2.0:Facteur de zoom",
+     "Agrandit ou reduit une image par interpolation bicubique sur 16 pixels voisins.",
+     a_zoom_bicubique},
 
     {NULL, NULL, 0, NULL, NULL, NULL}
 };
