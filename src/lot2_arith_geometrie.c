@@ -463,6 +463,90 @@ static int a_zoom_ppv(const Image *in, const Params *p, Sorties *s) {
 }
 
 
+/* ============================================================
+ * 11. ZOOM BILINEAIRE
+ * Interpolation a partir des 4 pixels voisins.
+ * ============================================================ */
+static int a_zoom_bilineaire(const Image *in, const Params *p, Sorties *s) {
+    double facteur = par_float(p, "facteur", 2.0);
+
+    if (!isfinite(facteur) || facteur <= 0.0) {
+        erreur("Le facteur de zoom doit etre strictement positif.");
+        return 1;
+    }
+
+    double largeur = in->w * facteur;
+    double hauteur = in->h * facteur;
+
+    if (!isfinite(largeur) || !isfinite(hauteur)
+        || largeur > 2147483647.0 || hauteur > 2147483647.0) {
+        erreur("Dimensions du zoom trop grandes.");
+        return 1;
+    }
+
+    int nw = (int)(largeur + 0.5);
+    int nh = (int)(hauteur + 0.5);
+
+    if (nw < 1) nw = 1;
+    if (nh < 1) nh = 1;
+
+    Image *r = img_new(nw, nh, in->c);
+
+    if (!r) {
+        erreur("Impossible de creer l'image agrandie.");
+        return 1;
+    }
+
+    for (int y = 0; y < nh; y++) {
+        for (int x = 0; x < nw; x++) {
+
+            /* Position correspondante dans l'image originale */
+            double sx = ((double)x + 0.5) * in->w / nw - 0.5;
+            double sy = ((double)y + 0.5) * in->h / nh - 0.5;
+
+            /* Ne pas sortir des limites de l'image */
+            if (sx < 0.0) sx = 0.0;
+            if (sy < 0.0) sy = 0.0;
+            if (sx > in->w - 1) sx = in->w - 1;
+            if (sy > in->h - 1) sy = in->h - 1;
+
+            int x0 = (int)floor(sx);
+            int y0 = (int)floor(sy);
+
+            int x1 = x0 + 1;
+            int y1 = y0 + 1;
+
+            if (x1 >= in->w) x1 = in->w - 1;
+            if (y1 >= in->h) y1 = in->h - 1;
+
+            double dx = sx - x0;
+            double dy = sy - y0;
+
+            for (int c = 0; c < in->c; c++) {
+
+                double p00 = in->px[((size_t)y0 * in->w + x0) * in->c + c];
+                double p10 = in->px[((size_t)y0 * in->w + x1) * in->c + c];
+                double p01 = in->px[((size_t)y1 * in->w + x0) * in->c + c];
+                double p11 = in->px[((size_t)y1 * in->w + x1) * in->c + c];
+
+                double haut = p00 * (1.0 - dx) + p10 * dx;
+                double bas  = p01 * (1.0 - dx) + p11 * dx;
+
+                double valeur = haut * (1.0 - dy) + bas * dy;
+
+                size_t destination =
+                    ((size_t)y * nw + x) * in->c + c;
+
+                r->px[destination] = clamp8(valeur);
+            }
+        }
+    }
+
+    sortie_ajouter(s, "zoom_bilineaire", r);
+    return 0;
+}
+
+
 
 
 /* ============================================================
@@ -514,6 +598,11 @@ static const Algo ALGOS[] = {
      "facteur:float:2.0:Facteur de zoom",
      "Agrandit ou reduit une image en recopiant le pixel source le plus proche.",
      a_zoom_ppv},
+
+    {"zoom_bilineaire", "Zoom bilineaire", 2,
+     "facteur:float:2.0:Facteur de zoom",
+     "Agrandit ou reduit une image par interpolation bilineaire.",
+     a_zoom_bilineaire},
 
     {NULL, NULL, 0, NULL, NULL, NULL}
 };
