@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <ctype.h>
 
 /* ============================================================
  * 1. ET LOGIQUE : intersection de deux images
@@ -298,6 +299,111 @@ static int a_melange(const Image *in, const Params *p, Sorties *s) {
 }
 
 
+/* ============================================================
+ * 9. MOYENNE : moyenne de plusieurs images
+ * Formule : R = (I1 + I2 + ... + In) / n
+ * L'image courante est I1.
+ * ============================================================ */
+static int a_moyenne_images(const Image *in, const Params *p, Sorties *s) {
+    const char *liste = par_str(p, "refs", "");
+
+    if (!liste || !*liste) {
+        erreur("Veuillez fournir les chemins des images supplementaires.");
+        return 1;
+    }
+
+    char *copie = malloc(strlen(liste) + 1);
+    if (!copie) {
+        erreur("Memoire insuffisante.");
+        return 1;
+    }
+    strcpy(copie, liste);
+
+    size_t n = (size_t)in->w * in->h * in->c;
+    double *somme = calloc(n, sizeof(double));
+
+    if (!somme) {
+        erreur("Memoire insuffisante.");
+        free(copie);
+        return 1;
+    }
+
+    /* Ajouter les pixels de l'image courante */
+    for (size_t i = 0; i < n; i++) {
+        somme[i] = in->px[i];
+    }
+
+    int nb_images = 1;
+    char *chemin = strtok(copie, ",");
+
+    while (chemin) {
+        /* Ignorer les espaces au debut du chemin */
+        while (isspace((unsigned char)*chemin)) {
+            chemin++;
+        }
+
+        /* Ignorer les espaces a la fin du chemin */
+        char *fin = chemin + strlen(chemin);
+        while (fin > chemin && isspace((unsigned char)fin[-1])) {
+            *--fin = '\0';
+        }
+
+        if (*chemin) {
+            Image *im = img_read(chemin);
+
+            if (!im) {
+                erreur("Impossible de lire l'image : %s", chemin);
+                free(somme);
+                free(copie);
+                return 1;
+            }
+
+            if (!img_meme_taille(in, im)) {
+                erreur("Les images doivent avoir les memes dimensions et canaux.");
+                img_free(im);
+                free(somme);
+                free(copie);
+                return 1;
+            }
+
+            for (size_t i = 0; i < n; i++) {
+                somme[i] += im->px[i];
+            }
+
+            nb_images++;
+            img_free(im);
+        }
+
+        chemin = strtok(NULL, ",");
+    }
+
+    if (nb_images < 2) {
+        erreur("Il faut au moins deux images.");
+        free(somme);
+        free(copie);
+        return 1;
+    }
+
+    Image *r = img_new(in->w, in->h, in->c);
+
+    if (!r) {
+        erreur("Impossible de creer l'image resultat.");
+        free(somme);
+        free(copie);
+        return 1;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        r->px[i] = clamp8(somme[i] / nb_images);
+    }
+
+    free(somme);
+    free(copie);
+
+    sortie_ajouter(s, "moyenne", r);
+    return 0;
+}
+
 
 
 /* ============================================================
@@ -339,6 +445,11 @@ static const Algo ALGOS[] = {
      "ref:image::Seconde image|alpha:float:0.5:Proportion de la première image",
      "Fusionne deux images selon alpha*A + (1-alpha)*B.",
      a_melange},
+
+    {"moyenne_images", "Moyenne de plusieurs images", 2,
+     "refs:images::Chemins des images supplementaires separes par des virgules",
+     "Calcule la moyenne pixel par pixel de plusieurs images.",
+     a_moyenne_images},
 
     {NULL, NULL, 0, NULL, NULL, NULL}
 };
