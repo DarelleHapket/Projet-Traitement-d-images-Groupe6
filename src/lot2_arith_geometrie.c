@@ -405,6 +405,65 @@ static int a_moyenne_images(const Image *in, const Params *p, Sorties *s) {
 }
 
 
+/* ============================================================
+ * 10. ZOOM PPV : zoom au plus proche voisin
+ * Le pixel source le plus proche est recopie.
+ * ============================================================ */
+static int a_zoom_ppv(const Image *in, const Params *p, Sorties *s) {
+    double facteur = par_float(p, "facteur", 2.0);
+
+    if (!isfinite(facteur) || facteur <= 0.0) {
+        erreur("Le facteur de zoom doit etre strictement positif.");
+        return 1;
+    }
+
+    double largeur = in->w * facteur;
+    double hauteur = in->h * facteur;
+
+    if (!isfinite(largeur) || !isfinite(hauteur)
+        || largeur > 2147483647.0 || hauteur > 2147483647.0) {
+        erreur("Dimensions du zoom trop grandes.");
+        return 1;
+    }
+
+    int nw = (int)(largeur + 0.5);
+    int nh = (int)(hauteur + 0.5);
+
+    if (nw < 1) nw = 1;
+    if (nh < 1) nh = 1;
+
+    Image *r = img_new(nw, nh, in->c);
+
+    if (!r) {
+        erreur("Impossible de creer l'image agrandie.");
+        return 1;
+    }
+
+    for (int y = 0; y < nh; y++) {
+        for (int x = 0; x < nw; x++) {
+
+            /* Trouver le pixel source le plus proche */
+            int sx = (int)(((double)x + 0.5) * in->w / nw);
+            int sy = (int)(((double)y + 0.5) * in->h / nh);
+
+            if (sx >= in->w) sx = in->w - 1;
+            if (sy >= in->h) sy = in->h - 1;
+
+            for (int c = 0; c < in->c; c++) {
+                size_t source = ((size_t)sy * in->w + sx) * in->c + c;
+                size_t destination = ((size_t)y * nw + x) * in->c + c;
+
+                r->px[destination] = in->px[source];
+            }
+        }
+    }
+
+    sortie_ajouter(s, "zoom_ppv", r);
+    return 0;
+}
+
+
+
 
 /* ============================================================
  * REGISTRE DES ALGORITHMES
@@ -450,6 +509,11 @@ static const Algo ALGOS[] = {
      "refs:images::Chemins des images supplementaires separes par des virgules",
      "Calcule la moyenne pixel par pixel de plusieurs images.",
      a_moyenne_images},
+
+    {"zoom_ppv", "Zoom au plus proche voisin", 2,
+     "facteur:float:2.0:Facteur de zoom",
+     "Agrandit ou reduit une image en recopiant le pixel source le plus proche.",
+     a_zoom_ppv},
 
     {NULL, NULL, 0, NULL, NULL, NULL}
 };
